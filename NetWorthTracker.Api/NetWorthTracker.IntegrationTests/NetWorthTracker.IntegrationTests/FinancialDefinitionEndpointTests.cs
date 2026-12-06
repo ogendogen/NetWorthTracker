@@ -1,0 +1,233 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.OpenApi;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.OpenApi;
+using NetWorthTracker.Application.Authentication.Interfaces;
+using NetWorthTracker.Application.User.Models.Login;
+using NetWorthTracker.Domain.User.Models;
+using NetWorthTracker.Infrastructure;
+
+namespace NetWorthTracker.IntegrationTests;
+
+public sealed class FinancialDefinitionEndpointTests
+{
+    private const string DefinitionsPath = "/financial-definitions";
+
+    [ClassDataSource<NetWorthTrackerApiFactory>(Shared = SharedType.PerTestSession)]
+    public required NetWorthTrackerApiFactory ApiFactory { get; init; }
+
+    [Test]
+    [Arguments("asset")]
+    [Arguments("liability")]
+    public async Task GivenDefinition_WhenCreatedUpdatedAndDeleted_ThenItsIdAndKindStayTheSame(string kind)
+    {
+        using var client = ApiFactory.CreateClient();
+        await SignInNewUserAsync(client);
+        const string notes = "Original notes";
+        using var created = await client.PostAsJsonAsync(DefinitionsPath, new { kind, name = "  Example  ", notes });
+
+        await Assert.That(created.StatusCode).IsEqualTo(HttpStatusCode.Created);
+        using var json = JsonDocument.Parse(await created.Content.ReadAsStringAsync());
+        await Assert.That(json.RootElement.EnumerateObject().Select(property => property.Name).ToArray())
+            .IsEquivalentTo(new[] { "id", "kind", "name", "notes" });
+        var definition = await ReadAsync<Definition>(created);
+        await Assert.That(definition.Name).IsEqualTo("Example");
+        await Assert.That(definition.Notes).IsEqualTo(notes);
+        await Assert.That(definition.Kind).IsEqualTo(kind);
+        await Assert.That(definition.Id).IsNotEqualTo(Guid.Empty);
+
+        var location = created.Headers.Location ?? throw new InvalidOperationException("A Location header is required.");
+        await Assert.That(location.AbsolutePath).IsEqualTo($"{DefinitionsPath}/{definition.Id}");
+        using var found = await client.GetAsync(location);
+        await Assert.That(found.StatusCode).IsEqualTo(HttpStatusCode.OK);
+        await Assert.That(await ReadAsync<Definition>(found)).IsEqualTo(definition);
+
+        using var updated = await client.PutAsJsonAsync(location, new
+        {
+            name = "Updated example",
+            kind = kind == "asset" ? "liability" : "asset"
+        });
+        await Assert.That(updated.StatusCode).IsEqualTo(HttpStatusCode.OK);
+        var expected = definition with { Name = "Updated example", Notes = null };
+        await Assert.That(await ReadAsync<Definition>(updated)).IsEqualTo(expected);
+
+        using var list = await client.GetAsync($"{DefinitionsPath}?kind={kind}");
+        var definitions = await ReadAsync<Definition[]>(list);
+        await Assert.That(definitions.Single()).IsEqualTo(expected);
+
+        using var deleted = await client.DeleteAsync(location);
+        await Assert.That(deleted.StatusCode).IsEqualTo(HttpStatusCode.NoContent);
+        await Assert.That(await deleted.Content.ReadAsStringAsync()).IsEmpty();
+        using var missing = await client.GetAsync(location);
+        await Assert.That(missing.StatusCode).IsEqualTo(HttpStatusCode.NotFound);
+        using var empty = await client.GetAsync($"{DefinitionsPath}?kind={kind}");
+        await Assert.That(empty.StatusCode).IsEqualTo(HttpStatusCode.OK);
+        await Assert.That(await ReadAsync<Definition[]>(empty)).IsEmpty();
+    }
+
+    [Test]
+    public async Task GivenConcurrentCreatesAndARename_WhenNamesMatchIgnoringCaseAndSpaces_ThenConflictsAreReturned()
+    {
+        using var client = ApiFactory.CreateClient();
+        await SignInNewUserAsync(client);
+
+        var first = client.PostAsJsonAsync(DefinitionsPath, new { kind = "asset", name = "Gold" });
+        var second = client.PostAsJsonAsync(DefinitionsPath, new { kind = "asset", name = " gold " });
+        using var firstResponse = await first;
+        using var secondResponse = await second;
+        var responses = new[] { firstResponse, secondResponse };
+
+        await Assert.That(responses.Count(response => response.StatusCode == HttpStatusCode.Created)).IsEqualTo(1);
+        var createConflict = responses.Single(response => response.StatusCode == HttpStatusCode.Conflict);
+        await Assert.That(createConflict.Content.Headers.ContentType?.MediaType).IsEqualTo("application/problem+json");
+
+        var cash = await CreateAsync(client, "asset", "Cash");
+        var liability = await CreateAsync(client, "liability", "GOLD");
+        using var updateConflict = await client.PutAsJsonAsync($"{DefinitionsPath}/{cash.Id}", new { name = " GoLd " });
+        await Assert.That(updateConflict.StatusCode).IsEqualTo(HttpStatusCode.Conflict);
+        await Assert.That((await ReadAsync<ProblemDetails>(updateConflict)).Status).IsEqualTo(409);
+
+        using var assets = await client.GetAsync($"{DefinitionsPath}?kind=asset");
+        var assetDefinitions = await ReadAsync<Definition[]>(assets);
+        await Assert.That(assetDefinitions.Select(definition => definition.Name.ToUpperInvariant()).ToArray())
+            .IsEquivalentTo(new[] { "CASH", "GOLD" });
+        await Assert.That(assetDefinitions[0]).IsEqualTo(cash);
+
+        using var liabilities = await client.GetAsync($"{DefinitionsPath}?kind=liability");
+        await Assert.That((await ReadAsync<Definition[]>(liabilities)).Single()).IsEqualTo(liability);
+    }
+
+    [Test]
+    public async Task GivenTwoSignedInUsers_WhenAnOwnerLooksUpAnotherOwnersDefinition_ThenItIsNotVisibleOrMutable()
+    {
+        using var owner = ApiFactory.CreateClient();
+        using var other = ApiFactory.CreateClient();
+        await SignInNewUserAsync(owner);
+        await SignInNewUserAsync(other);
+        var ownedDefinition = await CreateAsync(owner, "asset", "Gold");
+        var otherDefinition = await CreateAsync(other, "asset", "Gold");
+        var foreignPath = $"{DefinitionsPath}/{ownedDefinition.Id}";
+
+        using var list = await other.GetAsync($"{DefinitionsPath}?kind=asset");
+        await Assert.That((await ReadAsync<Definition[]>(list)).Single()).IsEqualTo(otherDefinition);
+        using var get = await other.GetAsync(foreignPath);
+        using var put = await other.PutAsJsonAsync(foreignPath, new { name = "Renamed" });
+        using var delete = await other.DeleteAsync(foreignPath);
+        await Assert.That(get.StatusCode).IsEqualTo(HttpStatusCode.NotFound);
+        await Assert.That(put.StatusCode).IsEqualTo(HttpStatusCode.NotFound);
+        await Assert.That(delete.StatusCode).IsEqualTo(HttpStatusCode.NotFound);
+
+        using var unchanged = await owner.GetAsync(foreignPath);
+        await Assert.That(await ReadAsync<Definition>(unchanged)).IsEqualTo(ownedDefinition);
+    }
+
+    [Test]
+    public async Task GivenInvalidFieldsOrKind_WhenWritingOrListing_ThenReturnsValidationProblems()
+    {
+        using var client = ApiFactory.CreateClient();
+        await SignInNewUserAsync(client);
+
+        using var invalidFields = await client.PostAsJsonAsync(
+            DefinitionsPath, new { kind = "asset", name = "   ", notes = new string('n', 501) });
+        await Assert.That(invalidFields.StatusCode).IsEqualTo(HttpStatusCode.BadRequest);
+        await Assert.That((await ReadAsync<ValidationProblemDetails>(invalidFields)).Errors.Keys)
+            .IsEquivalentTo(new[] { "name", "notes" });
+
+        var maxLengthName = new string('x', 100);
+        var maxLengthDefinition = await CreateAsync(client, "asset", $" {maxLengthName} ");
+        await Assert.That(maxLengthDefinition.Name).IsEqualTo(maxLengthName);
+        using var longUpdate = await client.PutAsJsonAsync(
+            $"{DefinitionsPath}/{maxLengthDefinition.Id}", new { name = maxLengthName + "x" });
+        await Assert.That(longUpdate.StatusCode).IsEqualTo(HttpStatusCode.BadRequest);
+        await Assert.That((await ReadAsync<ValidationProblemDetails>(longUpdate)).Errors.ContainsKey("name")).IsTrue();
+
+        using var numericKind = await client.PostAsJsonAsync(DefinitionsPath, new { kind = 1, name = "Invalid kind" });
+        await Assert.That(numericKind.StatusCode).IsEqualTo(HttpStatusCode.BadRequest);
+        using var missingKind = await client.PostAsJsonAsync(DefinitionsPath, new { name = "Missing kind" });
+        await Assert.That(missingKind.StatusCode).IsEqualTo(HttpStatusCode.BadRequest);
+        using var invalidKind = await client.GetAsync($"{DefinitionsPath}?kind=other");
+        await Assert.That(invalidKind.StatusCode).IsEqualTo(HttpStatusCode.BadRequest);
+    }
+
+    [Test]
+    public async Task GivenNoUsableLoginIdentity_WhenListingDefinitions_ThenReturnsUnauthorized()
+    {
+        using var client = ApiFactory.CreateClient();
+        var list = $"{DefinitionsPath}?kind=asset";
+        using var anonymous = await client.GetAsync(list);
+        await Assert.That(anonymous.StatusCode).IsEqualTo(HttpStatusCode.Unauthorized);
+
+        using var scope = ApiFactory.Services.CreateScope();
+        var tokenService = scope.ServiceProvider.GetRequiredService<ITokenService>();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer", tokenService.GeneratePasswordResetToken(NetWorthTrackerApiFactory.TestUserEmail));
+        using var wrongPurpose = await client.GetAsync(list);
+        await Assert.That(wrongPurpose.StatusCode).IsEqualTo(HttpStatusCode.Unauthorized);
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer", tokenService.CreateLoginResponse($"missing-{Guid.NewGuid():N}").AccessToken);
+        using var unknownOwner = await client.GetAsync(list);
+        await Assert.That(unknownOwner.StatusCode).IsEqualTo(HttpStatusCode.Unauthorized);
+    }
+
+    [Test]
+    public async Task GivenOpenApiDocument_WhenInspectingDefinitionOperations_ThenExposesTheCrudRoutesAndStringKind()
+    {
+        var provider = ApiFactory.Services.GetRequiredKeyedService<IOpenApiDocumentProvider>("v1");
+        var document = await provider.GetOpenApiDocumentAsync(CancellationToken.None);
+        using var json = JsonDocument.Parse(
+            await document.SerializeAsJsonAsync(OpenApiSpecVersion.OpenApi3_1, CancellationToken.None));
+        var paths = json.RootElement.GetProperty("paths");
+
+        await Assert.That(paths.GetProperty(DefinitionsPath).EnumerateObject().Select(operation => operation.Name).ToArray())
+            .IsEquivalentTo(new[] { "get", "post" });
+        await Assert.That(paths.GetProperty(DefinitionsPath + "/{id}").EnumerateObject().Select(operation => operation.Name).ToArray())
+            .IsEquivalentTo(new[] { "get", "put", "delete" });
+        var kinds = json.RootElement.GetProperty("components").GetProperty("schemas").GetProperty("FinancialDefinitionKind")
+            .GetProperty("enum").EnumerateArray()
+            .Select(kind => kind.GetString() ?? throw new JsonException("A definition kind must be a string."))
+            .ToArray();
+        await Assert.That(kinds).IsEquivalentTo(new[] { "asset", "liability" });
+    }
+
+    private static async Task<T> ReadAsync<T>(HttpResponseMessage response)
+        where T : class =>
+        await response.Content.ReadFromJsonAsync<T>() ?? throw new InvalidOperationException("A JSON response is required.");
+
+    private static async Task<Definition> CreateAsync(HttpClient client, string kind, string name)
+    {
+        using var response = await client.PostAsJsonAsync(DefinitionsPath, new { kind, name });
+        await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.Created);
+        return await ReadAsync<Definition>(response);
+    }
+
+    private async Task SignInNewUserAsync(HttpClient client)
+    {
+        var id = Guid.NewGuid();
+        var username = id.ToString("N");
+        await using var scope = ApiFactory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<NetWorthTrackerDbContext>();
+        db.Users.Add(new User
+        {
+            UserId = id,
+            Login = username,
+            Email = $"{username}@example.com",
+            PasswordHash = BCrypt.Net.BCrypt.HashPassword(NetWorthTrackerApiFactory.TestPassword),
+            IsEmailConfirmed = true,
+            CreatedAt = DateTimeOffset.UtcNow
+        });
+        await db.SaveChangesAsync();
+
+        using var login = await client.PostAsJsonAsync(
+            "/login", new LoginRequest(username, NetWorthTrackerApiFactory.TestPassword));
+        login.EnsureSuccessStatusCode();
+        var response = await ReadAsync<LoginResponse>(login);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", response.AccessToken);
+    }
+
+    private sealed record Definition(Guid Id, string Kind, string Name, string? Notes);
+}

@@ -101,6 +101,49 @@
     "redirect": "Automatic sign-in redirect in {{ seconds }}s.",
     "signIn": "Sign in now"
   },
+  "financialDefinitions": {
+    "asset": {
+      "title": "Assets",
+      "description": "Define the assets you want to track, such as gold, stocks, or cash.",
+      "empty": "You have not added any assets yet.",
+      "add": "Add asset",
+      "edit": "Edit asset"
+    },
+    "liability": {
+      "title": "Liabilities",
+      "description": "Define the liabilities you want to track, such as a mortgage or car loan.",
+      "empty": "You have not added any liabilities yet.",
+      "add": "Add liability",
+      "edit": "Edit liability"
+    },
+    "loading": "Loading definitions...",
+    "retry": "Try again",
+    "edit": "Edit",
+    "editLabel": "Edit {{ name }}",
+    "delete": "Delete",
+    "deleteLabel": "Delete {{ name }}",
+    "deleteTitle": "Delete definition?",
+    "deletePrompt": "\"{{ name }}\" will be permanently deleted.",
+    "deleting": "Deleting definition...",
+    "deleted": "Definition deleted.",
+    "cancel": "Cancel",
+    "save": "Save",
+    "saving": "Saving...",
+    "saved": "Definition saved.",
+    "fields": {
+      "name": "Name",
+      "notes": "Notes (optional)"
+    },
+    "errors": {
+      "nameRequired": "Enter a name.",
+      "nameTooLong": "Use 100 characters or fewer for the name.",
+      "notesTooLong": "Use 500 characters or fewer for notes.",
+      "duplicate": "That name is already in this list.",
+      "load": "We could not load your definitions.",
+      "save": "We could not save the definition. Check the details and try again.",
+      "delete": "We could not delete the definition. Try again."
+    }
+  },
   "validation": {
     "login": {
       "username": {

@@ -1,0 +1,51 @@
+@baseUrl = http://localhost:5062
+@definitionId = {{createAsset.response.body.$.id}}
+
+# Set accessToken in the HTTP client's local environment using a token from POST /login.
+
+### List asset definitions (200). Use kind=liability for liabilities.
+GET {{baseUrl}}/financial-definitions?kind=asset
+Authorization: Bearer {{accessToken}}
+
+### Create an asset (201 with a Location header)
+# @name createAsset
+POST {{baseUrl}}/financial-definitions
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "kind": "asset",
+  "name": "Gold",
+  "notes": "Physical holdings"
+}
+
+### Get the created definition (200)
+GET {{baseUrl}}/financial-definitions/{{definitionId}}
+Authorization: Bearer {{accessToken}}
+
+### Try a duplicate before renaming or deleting the original (409)
+POST {{baseUrl}}/financial-definitions
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "kind": "asset",
+  "name": " gold "
+}
+
+### Rename the definition and clear its notes (200)
+PUT {{baseUrl}}/financial-definitions/{{definitionId}}
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "name": "Physical gold"
+}
+
+### Delete the definition (204)
+DELETE {{baseUrl}}/financial-definitions/{{definitionId}}
+Authorization: Bearer {{accessToken}}
+
+### Verify the deleted ID is no longer available (404)
+GET {{baseUrl}}/financial-definitions/{{definitionId}}
+Authorization: Bearer {{accessToken}}
