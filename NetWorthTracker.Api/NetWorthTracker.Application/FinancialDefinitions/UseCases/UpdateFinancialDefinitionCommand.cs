@@ -4,5 +4,5 @@ using NetWorthTracker.Application.FinancialDefinitions.Models;
 
 namespace NetWorthTracker.Application.FinancialDefinitions.UseCases;
 
-public sealed record UpdateFinancialDefinitionCommand(Guid UserId, Guid Id, FinancialDefinitionDetails Details)
+public sealed record UpdateFinancialDefinitionCommand(Guid UserId, long Id, FinancialDefinitionDetails Details)
     : ICommand<Result<FinancialDefinitionResponse>>;

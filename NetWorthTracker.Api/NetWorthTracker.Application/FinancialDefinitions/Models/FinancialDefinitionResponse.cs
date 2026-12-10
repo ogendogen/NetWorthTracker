@@ -4,7 +4,7 @@ namespace NetWorthTracker.Application.FinancialDefinitions.Models;
 
 /// <summary>A reusable asset or liability definition owned by the signed-in user.</summary>
 public sealed record FinancialDefinitionResponse(
-    Guid Id,
+    long Id,
     FinancialDefinitionKind Kind,
     string Name,
     string? Notes);

@@ -38,7 +38,7 @@ public sealed class FinancialDefinitionEndpointTests
         await Assert.That(definition.Name).IsEqualTo("Example");
         await Assert.That(definition.Notes).IsEqualTo(notes);
         await Assert.That(definition.Kind).IsEqualTo(kind);
-        await Assert.That(definition.Id).IsNotEqualTo(Guid.Empty);
+        await Assert.That(definition.Id).IsGreaterThan(0);
 
         var location = created.Headers.Location ?? throw new InvalidOperationException("A Location header is required.");
         await Assert.That(location.AbsolutePath).IsEqualTo($"{DefinitionsPath}/{definition.Id}");
@@ -63,14 +63,16 @@ public sealed class FinancialDefinitionEndpointTests
         await Assert.That(deleted.StatusCode).IsEqualTo(HttpStatusCode.NoContent);
         await Assert.That(await deleted.Content.ReadAsStringAsync()).IsEmpty();
         using var missing = await client.GetAsync(location);
-        await Assert.That(missing.StatusCode).IsEqualTo(HttpStatusCode.NotFound);
+        await Assert.That(missing.StatusCode).IsEqualTo(HttpStatusCode.BadRequest);
+        await Assert.That((await ReadAsync<ValidationProblemDetails>(missing)).Errors.Keys)
+            .IsEquivalentTo(new[] { "id" });
         using var empty = await client.GetAsync($"{DefinitionsPath}?kind={kind}");
         await Assert.That(empty.StatusCode).IsEqualTo(HttpStatusCode.OK);
         await Assert.That(await ReadAsync<Definition[]>(empty)).IsEmpty();
     }
 
     [Test]
-    public async Task GivenConcurrentCreatesAndARename_WhenNamesMatchIgnoringCaseAndSpaces_ThenConflictsAreReturned()
+    public async Task GivenConcurrentCreatesAndARename_WhenNamesMatchIgnoringCaseAndSpaces_ThenValidationProblemsAreReturned()
     {
         using var client = ApiFactory.CreateClient();
         await SignInNewUserAsync(client);
@@ -82,14 +84,16 @@ public sealed class FinancialDefinitionEndpointTests
         var responses = new[] { firstResponse, secondResponse };
 
         await Assert.That(responses.Count(response => response.StatusCode == HttpStatusCode.Created)).IsEqualTo(1);
-        var createConflict = responses.Single(response => response.StatusCode == HttpStatusCode.Conflict);
-        await Assert.That(createConflict.Content.Headers.ContentType?.MediaType).IsEqualTo("application/problem+json");
+        var createConflict = responses.Single(response => response.StatusCode == HttpStatusCode.BadRequest);
+        await Assert.That((await ReadAsync<ValidationProblemDetails>(createConflict)).Errors.Keys)
+            .IsEquivalentTo(new[] { "name" });
 
         var cash = await CreateAsync(client, "asset", "Cash");
         var liability = await CreateAsync(client, "liability", "GOLD");
         using var updateConflict = await client.PutAsJsonAsync($"{DefinitionsPath}/{cash.Id}", new { name = " GoLd " });
-        await Assert.That(updateConflict.StatusCode).IsEqualTo(HttpStatusCode.Conflict);
-        await Assert.That((await ReadAsync<ProblemDetails>(updateConflict)).Status).IsEqualTo(409);
+        await Assert.That(updateConflict.StatusCode).IsEqualTo(HttpStatusCode.BadRequest);
+        await Assert.That((await ReadAsync<ValidationProblemDetails>(updateConflict)).Errors.Keys)
+            .IsEquivalentTo(new[] { "name" });
 
         using var assets = await client.GetAsync($"{DefinitionsPath}?kind=asset");
         var assetDefinitions = await ReadAsync<Definition[]>(assets);
@@ -117,9 +121,9 @@ public sealed class FinancialDefinitionEndpointTests
         using var get = await other.GetAsync(foreignPath);
         using var put = await other.PutAsJsonAsync(foreignPath, new { name = "Renamed" });
         using var delete = await other.DeleteAsync(foreignPath);
-        await Assert.That(get.StatusCode).IsEqualTo(HttpStatusCode.NotFound);
-        await Assert.That(put.StatusCode).IsEqualTo(HttpStatusCode.NotFound);
-        await Assert.That(delete.StatusCode).IsEqualTo(HttpStatusCode.NotFound);
+        await Assert.That(get.StatusCode).IsEqualTo(HttpStatusCode.BadRequest);
+        await Assert.That(put.StatusCode).IsEqualTo(HttpStatusCode.BadRequest);
+        await Assert.That(delete.StatusCode).IsEqualTo(HttpStatusCode.BadRequest);
 
         using var unchanged = await owner.GetAsync(foreignPath);
         await Assert.That(await ReadAsync<Definition>(unchanged)).IsEqualTo(ownedDefinition);
@@ -151,6 +155,8 @@ public sealed class FinancialDefinitionEndpointTests
         await Assert.That(missingKind.StatusCode).IsEqualTo(HttpStatusCode.BadRequest);
         using var invalidKind = await client.GetAsync($"{DefinitionsPath}?kind=other");
         await Assert.That(invalidKind.StatusCode).IsEqualTo(HttpStatusCode.BadRequest);
+        using var malformedId = await client.GetAsync($"{DefinitionsPath}/not-a-number");
+        await Assert.That(malformedId.StatusCode).IsEqualTo(HttpStatusCode.BadRequest);
     }
 
     [Test]
@@ -229,5 +235,5 @@ public sealed class FinancialDefinitionEndpointTests
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", response.AccessToken);
     }
 
-    private sealed record Definition(Guid Id, string Kind, string Name, string? Notes);
+    private sealed record Definition(long Id, string Kind, string Name, string? Notes);
 }

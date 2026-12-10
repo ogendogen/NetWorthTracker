@@ -13,7 +13,7 @@ internal sealed class FinancialDefinitionConfiguration : IEntityTypeConfiguratio
     {
         builder.ToTable("financial_definitions");
         builder.HasKey(definition => definition.Id);
-        builder.Property(definition => definition.Id).ValueGeneratedNever();
+        builder.Property(definition => definition.Id).ValueGeneratedOnAdd();
 
         builder.HasOne<User>()
             .WithMany()

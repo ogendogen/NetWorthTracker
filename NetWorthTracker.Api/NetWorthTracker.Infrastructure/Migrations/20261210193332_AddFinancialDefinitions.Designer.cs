@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace NetWorthTracker.Infrastructure.Migrations
 {
     [DbContext(typeof(NetWorthTrackerDbContext))]
-    [Migration("20261206091519_AddFinancialDefinitions")]
+    [Migration("20261210193332_AddFinancialDefinitions")]
     partial class AddFinancialDefinitions
     {
         /// <inheritdoc />
@@ -27,8 +27,11 @@ namespace NetWorthTracker.Infrastructure.Migrations
 
             modelBuilder.Entity("NetWorthTracker.Domain.FinancialDefinitions.Models.FinancialDefinition", b =>
                 {
-                    b.Property<Guid>("Id")
-                        .HasColumnType("uuid");
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
 
                     b.Property<string>("Kind")
                         .IsRequired()

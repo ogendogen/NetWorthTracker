@@ -6,6 +6,6 @@ export interface FinancialDefinitionDetails {
 }
 
 export interface FinancialDefinition extends FinancialDefinitionDetails {
-  readonly id: string;
+  readonly id: number;
   readonly kind: FinancialDefinitionKind;
 }

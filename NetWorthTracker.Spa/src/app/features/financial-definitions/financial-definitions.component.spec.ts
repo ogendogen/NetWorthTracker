@@ -24,7 +24,7 @@ describe('Financial definition pages', () => {
   const baseUrl = 'https://api.example.test';
   const url = `${baseUrl}/financial-definitions`;
   const gold: FinancialDefinition = {
-    id: 'test-asset-id',
+    id: 1,
     kind: 'asset',
     name: 'Gold',
     notes: null,
@@ -93,7 +93,7 @@ describe('Financial definition pages', () => {
     const create = http.expectOne({ method: 'POST', url });
     expect(create.request.body).toEqual({ kind, name: 'Example', notes: null });
     create.flush(
-      { id: 'new-definition-id', kind, name: 'Example', notes: null },
+      { id: 3, kind, name: 'Example', notes: null },
       {
         status: 201,
         statusText: 'Created',
@@ -110,7 +110,7 @@ describe('Financial definition pages', () => {
   it('keeps failed edits and restores focus after reordering a renamed definition', async () => {
     const { page, overlays } = render(AssetsPageComponent, 'asset', [
       gold,
-      { ...gold, id: 'test-cash-id', name: 'Cash' },
+      { ...gold, id: 2, name: 'Cash' },
     ]);
     const editButton = await page.getHarness(
       MatButtonHarness.with({ selector: '[aria-label="Edit Gold"]' }),
@@ -133,7 +133,10 @@ describe('Financial definition pages', () => {
     const updateUrl = `${url}/${gold.id}`;
     const duplicate = http.expectOne({ method: 'PUT', url: updateUrl });
     expect(duplicate.request.body).toEqual({ name: 'Cash', notes: 'Keep these notes' });
-    duplicate.flush({}, { status: 409, statusText: 'Conflict' });
+    duplicate.flush(
+      { errors: { name: ['A definition with that name already exists in this list.'] } },
+      { status: 400, statusText: 'Bad Request' },
+    );
 
     const nameField = await dialog.getHarness(
       MatFormFieldHarness.with({ floatingLabelText: 'Name' }),

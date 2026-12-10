@@ -24,11 +24,11 @@ export class FinancialDefinitionsService {
     return this.http.post<FinancialDefinition>(this.url, { ...details, kind });
   }
 
-  update(id: string, details: FinancialDefinitionDetails): Observable<FinancialDefinition> {
+  update(id: number, details: FinancialDefinitionDetails): Observable<FinancialDefinition> {
     return this.http.put<FinancialDefinition>(`${this.url}/${id}`, details);
   }
 
-  remove(id: string): Observable<void> {
+  remove(id: number): Observable<void> {
     return this.http.delete<void>(`${this.url}/${id}`);
   }
 }

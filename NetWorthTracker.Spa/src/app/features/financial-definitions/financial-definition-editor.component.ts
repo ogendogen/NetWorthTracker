@@ -47,6 +47,23 @@ const nameMessages = [
   { error: 'duplicate', translationKey: 'financialDefinitions.errors.duplicate' },
 ];
 
+// The client already enforces the other name rules, so a server name error means a duplicate.
+function isDuplicateNameError(error: unknown): boolean {
+  if (!(error instanceof HttpErrorResponse) || error.status !== 400) {
+    return false;
+  }
+
+  const body: unknown = error.error;
+  return (
+    typeof body === 'object' &&
+    body !== null &&
+    'errors' in body &&
+    typeof body.errors === 'object' &&
+    body.errors !== null &&
+    'name' in body.errors
+  );
+}
+
 @Component({
   selector: 'app-financial-definition-editor',
   imports: [
@@ -128,7 +145,7 @@ export class FinancialDefinitionEditorComponent {
       .subscribe({
         next: (definition) => this.dialogRef.close(definition),
         error: (error: unknown) => {
-          if (error instanceof HttpErrorResponse && error.status === 409) {
+          if (isDuplicateNameError(error)) {
             this.form.controls.name.setErrors({ duplicate: true });
             this.form.controls.name.markAsTouched();
             this.nameInput().nativeElement.focus();

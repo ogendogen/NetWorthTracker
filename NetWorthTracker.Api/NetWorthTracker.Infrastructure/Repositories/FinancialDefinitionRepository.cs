@@ -18,7 +18,7 @@ public sealed class FinancialDefinitionRepository(NetWorthTrackerDbContext conte
             .OrderBy(definition => definition.NameKey)
             .ToListAsync(cancellationToken);
 
-    public Task<FinancialDefinition?> GetAsync(Guid userId, Guid id, CancellationToken cancellationToken) =>
+    public Task<FinancialDefinition?> GetAsync(Guid userId, long id, CancellationToken cancellationToken) =>
         OwnedDefinition(userId, id).AsNoTracking().SingleOrDefaultAsync(cancellationToken);
 
     public async Task AddAsync(FinancialDefinition definition, CancellationToken cancellationToken)
@@ -28,7 +28,7 @@ public sealed class FinancialDefinitionRepository(NetWorthTrackerDbContext conte
     }
 
     public async Task<FinancialDefinition?> UpdateAsync(
-        Guid userId, Guid id, string name, string? notes, CancellationToken cancellationToken)
+        Guid userId, long id, string name, string? notes, CancellationToken cancellationToken)
     {
         var definition = await OwnedDefinition(userId, id).SingleOrDefaultAsync(cancellationToken);
         if (definition is null)
@@ -54,10 +54,10 @@ public sealed class FinancialDefinitionRepository(NetWorthTrackerDbContext conte
         return definition;
     }
 
-    public async Task<bool> DeleteAsync(Guid userId, Guid id, CancellationToken cancellationToken) =>
+    public async Task<bool> DeleteAsync(Guid userId, long id, CancellationToken cancellationToken) =>
         await OwnedDefinition(userId, id).ExecuteDeleteAsync(cancellationToken) > 0;
 
-    private IQueryable<FinancialDefinition> OwnedDefinition(Guid userId, Guid id) =>
+    private IQueryable<FinancialDefinition> OwnedDefinition(Guid userId, long id) =>
         context.FinancialDefinitions.Where(definition => definition.UserId == userId && definition.Id == id);
 
     private async Task SaveChangesAsync(CancellationToken cancellationToken)

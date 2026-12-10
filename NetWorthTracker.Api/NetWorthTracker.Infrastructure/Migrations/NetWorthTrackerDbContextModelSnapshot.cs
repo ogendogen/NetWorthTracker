@@ -24,8 +24,11 @@ namespace NetWorthTracker.Infrastructure.Migrations
 
             modelBuilder.Entity("NetWorthTracker.Domain.FinancialDefinitions.Models.FinancialDefinition", b =>
                 {
-                    b.Property<Guid>("Id")
-                        .HasColumnType("uuid");
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
 
                     b.Property<string>("Kind")
                         .IsRequired()

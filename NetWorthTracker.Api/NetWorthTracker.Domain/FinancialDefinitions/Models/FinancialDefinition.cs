@@ -7,7 +7,6 @@ public sealed class FinancialDefinition
 
     public FinancialDefinition(Guid userId, FinancialDefinitionKind kind, string name, string? notes)
     {
-        Id = Guid.NewGuid();
         UserId = userId;
         Kind = kind;
         UpdateDetails(name, notes);
@@ -17,7 +16,7 @@ public sealed class FinancialDefinition
     {
     }
 
-    public Guid Id { get; private set; }
+    public long Id { get; private set; }
 
     public Guid UserId { get; private set; }
 

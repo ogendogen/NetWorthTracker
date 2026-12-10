@@ -47,10 +47,10 @@ public sealed class FinancialDefinitionsController(IMediator mediator) : Control
     }
 
     /// <summary>Gets an asset or liability definition owned by the caller.</summary>
-    [HttpGet("{id:guid}")]
+    [HttpGet("{id}")]
     [ProducesResponseType<FinancialDefinitionResponse>(StatusCodes.Status200OK)]
-    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<FinancialDefinitionResponse>> GetById(Guid id, CancellationToken cancellationToken)
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<FinancialDefinitionResponse>> GetById(long id, CancellationToken cancellationToken)
     {
         var userId = await GetOwnerIdAsync(cancellationToken);
         if (userId is null)
@@ -59,14 +59,13 @@ public sealed class FinancialDefinitionsController(IMediator mediator) : Control
         }
 
         var definition = await mediator.Send(new GetFinancialDefinitionQuery(userId.Value, id), cancellationToken);
-        return definition is null ? NotFound() : Ok(definition);
+        return definition is null ? DefinitionNotFound() : Ok(definition);
     }
 
     /// <summary>Adds a definition to the caller's asset or liability list.</summary>
     [HttpPost]
     [ProducesResponseType<FinancialDefinitionResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<FinancialDefinitionResponse>> Create(
         CreateFinancialDefinitionRequest request, CancellationToken cancellationToken)
     {
@@ -84,13 +83,11 @@ public sealed class FinancialDefinitionsController(IMediator mediator) : Control
     }
 
     /// <summary>Replaces the caller's definition name and optional notes.</summary>
-    [HttpPut("{id:guid}")]
+    [HttpPut("{id}")]
     [ProducesResponseType<FinancialDefinitionResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
-    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<FinancialDefinitionResponse>> Update(
-        Guid id, UpdateFinancialDefinitionRequest request, CancellationToken cancellationToken)
+        long id, UpdateFinancialDefinitionRequest request, CancellationToken cancellationToken)
     {
         var userId = await GetOwnerIdAsync(cancellationToken);
         if (userId is null)
@@ -104,10 +101,10 @@ public sealed class FinancialDefinitionsController(IMediator mediator) : Control
     }
 
     /// <summary>Deletes a definition owned by the caller.</summary>
-    [HttpDelete("{id:guid}")]
+    [HttpDelete("{id}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
-    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> Delete(Guid id, CancellationToken cancellationToken)
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> Delete(long id, CancellationToken cancellationToken)
     {
         var userId = await GetOwnerIdAsync(cancellationToken);
         if (userId is null)
@@ -116,7 +113,7 @@ public sealed class FinancialDefinitionsController(IMediator mediator) : Control
         }
 
         var deleted = await mediator.Send(new DeleteFinancialDefinitionCommand(userId.Value, id), cancellationToken);
-        return deleted ? NoContent() : NotFound();
+        return deleted ? NoContent() : DefinitionNotFound();
     }
 
     private async ValueTask<Guid?> GetOwnerIdAsync(CancellationToken cancellationToken)
@@ -128,13 +125,17 @@ public sealed class FinancialDefinitionsController(IMediator mediator) : Control
     private ActionResult InvalidFields(IDictionary<string, string[]> fields) =>
         ValidationProblem(new ValidationProblemDetails(fields) { Status = StatusCodes.Status400BadRequest });
 
+    // Missing and foreign IDs share this response so callers cannot probe other users' definitions.
+    private ActionResult DefinitionNotFound() =>
+        InvalidFields(new Dictionary<string, string[]> { ["id"] = [new FinancialDefinitionError.NotFound().Message] });
+
     private ActionResult WriteError(Result<FinancialDefinitionResponse> result) =>
         result.Errors.Single() switch
         {
             FinancialDefinitionError.InvalidDetails invalid => InvalidFields(invalid.Fields),
             FinancialDefinitionError.DuplicateName duplicate =>
-                Problem(statusCode: StatusCodes.Status409Conflict, title: "Duplicate definition name", detail: duplicate.Message),
-            FinancialDefinitionError.NotFound => NotFound(),
+                InvalidFields(new Dictionary<string, string[]> { ["name"] = [duplicate.Message] }),
+            FinancialDefinitionError.NotFound => DefinitionNotFound(),
             _ => throw new InvalidOperationException("Unexpected financial definition write result.")
         };
 }
