@@ -1,0 +1,47 @@
+<h2 mat-dialog-title>{{ titleKey | translate }}</h2>
+<form [formGroup]="form" (ngSubmit)="save()">
+  <mat-dialog-content>
+    <mat-form-field appearance="outline">
+      <mat-label>{{ 'financialDefinitions.fields.name' | translate }}</mat-label>
+      <input
+        #nameInput
+        matInput
+        required
+        cdkFocusInitial
+        formControlName="name"
+        [readonly]="saving()"
+      />
+      @if (nameError; as error) {
+        <mat-error>{{ error | translate: { max: limits.nameMaxLength } }}</mat-error>
+      }
+    </mat-form-field>
+
+    <mat-form-field appearance="outline">
+      <mat-label>{{ 'financialDefinitions.fields.notes' | translate }}</mat-label>
+      <textarea
+        #notesInput
+        matInput
+        rows="3"
+        formControlName="notes"
+        [readonly]="saving()"
+      ></textarea>
+      @if (form.controls.notes.hasError('maxlength')) {
+        <mat-error>{{
+          'financialDefinitions.errors.notesTooLong' | translate: { max: limits.notesMaxLength }
+        }}</mat-error>
+      }
+    </mat-form-field>
+
+    @if (saveFailed()) {
+      <p role="alert">{{ 'financialDefinitions.errors.save' | translate }}</p>
+    }
+  </mat-dialog-content>
+  <mat-dialog-actions align="end">
+    <button mat-button mat-dialog-close type="button" [disabled]="saving()">
+      {{ 'financialDefinitions.cancel' | translate }}
+    </button>
+    <button mat-flat-button type="submit" [disabled]="saving()">
+      {{ (saving() ? 'financialDefinitions.saving' : 'financialDefinitions.save') | translate }}
+    </button>
+  </mat-dialog-actions>
+</form>

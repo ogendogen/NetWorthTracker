@@ -49,6 +49,12 @@ public class UserRepository : IUserRepository
         CancellationToken cancellationToken = default) =>
         await _context.Users.SingleOrDefaultAsync(u => u.Login == username || u.Email == email, cancellationToken);
 
+    public Task<Guid?> GetUserIdByLoginAsync(string login, CancellationToken cancellationToken) =>
+        _context.Users
+            .Where(user => user.Login == login)
+            .Select(user => (Guid?)user.UserId)
+            .SingleOrDefaultAsync(cancellationToken);
+
     public async Task<bool> ConfirmEmailByEmail(string email, CancellationToken cancellationToken = default)
     {
         var user = await _context.Users.SingleOrDefaultAsync(u => u.Email == email, cancellationToken);

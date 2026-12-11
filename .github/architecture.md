@@ -108,6 +108,13 @@ All API routes are root-level routes, with no `/api` prefix.
 | `POST /forgot-password`        | Anonymous  | Accepts `email`. Always returns an empty HTTP 200 response for a well-formed email so the response never reveals whether an account exists; emails a reset link only when a confirmed user matches. Returns `400` only for validation failures. |
 | `POST /reset-password`         | Anonymous  | Accepts `token`, `password`, and `confirmPassword`. Validates the 1-hour `password_reset` JWT and password rules, BCrypt-hashes and stores the new password, and returns `success`; invalid or expired tokens return `400`.                        |
 | `GET /data`                    | Bearer JWT | Returns mock net-worth summary data. Requests without a valid token return `401`.                                                                                                                                                                  |
+| `GET /financial-definitions?kind=asset` | Bearer JWT | Lists the caller's definitions of the requested kind (`asset` or `liability`) by name. Returns `200` and `[]` when none exist. |
+| `GET /financial-definitions/{id}` | Bearer JWT | Returns one of the caller's definitions or `400` with an `id` validation error when it is missing, foreign, or not a number. |
+| `POST /financial-definitions` | Bearer JWT | Accepts `kind`, `name`, and optional `notes`. Returns `201` with the definition and its GET URL in `Location`. |
+| `PUT /financial-definitions/{id}` | Bearer JWT | Replaces the caller's definition `name` and `notes` and returns `200`. Keeps the ID and kind. Missing or null notes clear the field. |
+| `DELETE /financial-definitions/{id}` | Bearer JWT | Permanently deletes the caller's definition (there are no snapshot references yet). Returns `204`, or `400` with an `id` validation error when the definition is missing or foreign. |
+
+Definition responses contain only `id`, `kind`, `name`, and `notes`. These endpoints return `401` if the bearer token lacks a valid `user_id` claim (tokens issued before that claim existed require a new login) and `400` (a `ValidationProblemDetails` body) for invalid input, a missing, foreign, or non-numeric definition ID (`id` error), or a duplicate name (`name` error). The two cases clients must tell apart also carry a machine-readable top-level `code` property: `definition_not_found` and `duplicate_name`. The API never returns `404` or `409` for definitions. The `name` (100) and `notes` (500) limits are published as `maxLength` on the create and update request schemas in OpenAPI. The API's `financial-definitions.http` file contains request examples.
 
 JWT configuration lives under the `Jwt` section. The signing key is loaded from the active environment's local plaintext secrets file and can be overridden through the `Jwt__SigningKey` environment variable. The API fails at startup when the resolved production signing key is empty. Use a stable production secret so API restarts do not invalidate existing tokens.
 
@@ -124,7 +131,9 @@ The backend follows a dependency direction of API -> Infrastructure -> Applicati
 
 The initial `users` table has a generated UUID primary key, required `Login` (maximum 32), `PasswordHash` (maximum 256), `Email` (maximum 320), `IsEmailConfirmed`, and `CreatedAt` columns. `Login` and `Email` each have unique indexes; UUIDs use `gen_random_uuid()` and `CreatedAt` uses `CURRENT_TIMESTAMP`.
 
-`POST /login` is database-backed: the repository looks up the login and verifies the supplied password with BCrypt before the application handler creates a JWT response. `POST /register` checks for an existing login or email, hashes the password with BCrypt, and persists the user before returning a success flag. Registration does not issue a JWT or create a session. Input validation and stable HTTP mapping for duplicate-user failures are not implemented yet.
+The `AddFinancialDefinitions` migration creates `financial_definitions`, with a stable `bigint` identity primary key (a .NET `long`, JSON number) and a `UserId` foreign key. The controller reads the owner's user UUID from the `user_id` JWT claim (no database lookup per request); every definition read and write is scoped to that owner. A unique PostgreSQL index on `(UserId, Kind, NameKey)` prevents duplicates even during concurrent writes. Create and update handlers check `NameExistsAsync` first to return `duplicate_name` without a failed statement, and the repository still maps the unique-index violation to `DuplicateFinancialDefinitionNameException` for the race between check and write. `UpdateAsync` is a single owner-scoped `ExecuteUpdateAsync`, so no concurrency token is needed. Names are trimmed (1 to 100 characters) and compared using an invariant uppercase key; optional notes are limited to 500 characters. `FinancialDefinition.NameMaxLength` and `NotesMaxLength` are the backend source for those limits. The domain model and repository contract are in Domain, commands and queries are in Application, and the EF mapping and repository implementation are in Infrastructure.
+
+`POST /login` is database-backed: the repository looks up the login and verifies the supplied password with BCrypt, then the application handler loads the user's UUID and creates a JWT response whose `sub`/name claims carry the login and whose `user_id` claim (`TokenService.UserIdClaimType`) carries the UUID. `POST /register` checks for an existing login or email, hashes the password with BCrypt, and persists the user before returning a success flag. Registration does not issue a JWT or create a session. Input validation and stable HTTP mapping for duplicate-user failures are not implemented yet.
 
 Email-confirmation and password-reset links use purpose-scoped JWTs issued by `TokenService` with the same `Jwt` signing key, issuer, and audience as login tokens. Each token carries the user's email and a `purpose` claim (`email_confirmation`, 24 hours; `password_reset`, 1 hour); validation rejects a token presented for the wrong purpose. Reset tokens are stateless, so a reset link remains usable until it expires even after a successful reset. `ForgotPasswordCommandHandler` looks the user up by email and sends `IEmailService.SendPasswordResetEmail` only when the account exists and its email is confirmed, but always returns success. The reset email links directly to `{FrontendUrl}/reset-password?token=...`. `ResetPasswordCommandHandler` validates the token, then `UserRepository.UpdatePasswordByEmailAsync` BCrypt-hashes and stores the new password. `ResetPasswordCommandValidator` reuses the shared `ApplyPasswordRules` extension and requires `confirmPassword` to equal `password`; `SensitiveFields` redacts `Password`, `ConfirmPassword`, and `Token` from handler logs.
 
@@ -151,7 +160,7 @@ The middleware order is intentional:
 src/app/
   core/
     auth/       Session service, guards, interceptor, auth contracts
-    data/       Typed API service and net-worth data contract
+    data/       Typed API services and data contracts
   features/     Lazy business pages and feature registry
   layout/       App shell, top bar, side navigation
 ```
@@ -201,6 +210,8 @@ Do not add a feature directly to the app shell or manually duplicate it in `app.
 
 The app shell follows the product draft: a full-width top bar above a fixed left navigation panel and routed content area. At widths below `760px`, the navigation becomes an overlaid Material drawer.
 
+The lazy `/assets` and `/liabilities` pages share a kind-specific definition list and editor. They use the typed `FinancialDefinitionsService` and the existing authenticated API client. Users can create, rename, edit notes, and delete definitions without changing kind. No balances are entered on these pages.
+
 ## UI and Accessibility
 
 - Angular Material is the selected component library.
@@ -217,8 +228,8 @@ This is an initial scaffold. The following are intentionally absent or incomplet
 - Request-span export, audit logging, and a dedicated logging table; request-log trace correlation is configured through OpenTelemetry and activity scopes.
 - Refresh tokens, authorization roles, and production secret management. Password reset is implemented with stateless 1-hour tokens; single-use reset tokens and rate limiting of `/forgot-password` are not.
 - Managed production key distribution and rotation; deployment identities and production recipients still require operational configuration to decrypt and materialize secrets before startup.
-- Financial CRUD, historical persistence, and real dashboard calculations.
-- Complete automated test coverage. `npm test` is available, but focused auth and feature tests were deferred.
+- Balance entry, historical snapshots and trends, reporting currency settings, and real dashboard calculations. Asset and liability definition CRUD is available; future snapshots should reference the stable definition ID and retain referenced definitions when archived.
+- Complete automated test coverage. The SPA has focused authentication and definition management tests, but not all flows are covered.
 
 ## GitHub Actions and Merge Protection
 

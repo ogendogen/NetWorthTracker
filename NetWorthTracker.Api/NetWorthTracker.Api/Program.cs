@@ -1,4 +1,6 @@
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using FluentValidation;
 using Mediator;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -15,6 +17,8 @@ using NetWorthTracker.Application.Common.Handlers;
 using NetWorthTracker.Application.Common.Models;
 using NetWorthTracker.Application.Common.Services;
 using NetWorthTracker.Domain.Common.Interfaces;
+using NetWorthTracker.Domain.FinancialDefinitions.Interfaces;
+using NetWorthTracker.Domain.FinancialDefinitions.Models;
 using NetWorthTracker.Domain.User.Interfaces;
 using NetWorthTracker.Infrastructure;
 using NetWorthTracker.Infrastructure.Repositories;
@@ -38,8 +42,9 @@ if (builder.Environment.IsProduction()
     throw new InvalidOperationException("The JWT signing key is required in production.");
 }
 
-builder.Services.AddControllers();
-builder.Services.AddOpenApi();
+builder.Services.AddControllers().AddJsonOptions(options => ConfigureFinancialDefinitionJson(options.JsonSerializerOptions));
+builder.Services.ConfigureHttpJsonOptions(options => ConfigureFinancialDefinitionJson(options.SerializerOptions));
+builder.Services.AddOpenApi(options => options.AddSchemaTransformer<FinancialDefinitionLimitsSchemaTransformer>());
 builder.Services.AddOptions<JwtSettings>()
     .BindConfiguration(JwtSettings.SectionName)
     .Validate(
@@ -51,6 +56,7 @@ builder.Services.AddOptions<JwtSettings>()
     .ValidateOnStart();
 builder.Services.AddScoped<ITokenService, TokenService>();
 builder.Services.AddScoped<IUserRepository, UserRepository>();
+builder.Services.AddScoped<IFinancialDefinitionRepository, FinancialDefinitionRepository>();
 builder.Services.AddSingleton<IEmailService, EmailService>();
 builder.Services.AddSingleton<IExceptionResponseMapper, ExceptionResponseMapper>();
 
@@ -149,6 +155,9 @@ app.UseAuthorization();
 app.MapControllers();
 
 app.Run();
+
+static void ConfigureFinancialDefinitionJson(JsonSerializerOptions options) =>
+    options.Converters.Add(new JsonStringEnumConverter<FinancialDefinitionKind>(JsonNamingPolicy.CamelCase, allowIntegerValues: false));
 
 /// <summary>
 /// Exposes the application entry point to integration tests.
