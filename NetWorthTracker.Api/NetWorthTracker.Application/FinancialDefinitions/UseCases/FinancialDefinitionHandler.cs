@@ -43,6 +43,12 @@ public sealed class FinancialDefinitionHandler(
         var definition = new FinancialDefinition(
             command.UserId, command.Kind, command.Details.Name, command.Details.Notes);
 
+        if (await repository.NameExistsAsync(
+                command.UserId, command.Kind, command.Details.Name, excludedId: null, cancellationToken))
+        {
+            return Result.Fail<FinancialDefinitionResponse>(new FinancialDefinitionError.DuplicateName());
+        }
+
         try
         {
             await repository.AddAsync(definition, cancellationToken);
@@ -50,6 +56,7 @@ public sealed class FinancialDefinitionHandler(
         }
         catch (DuplicateFinancialDefinitionNameException)
         {
+            // A concurrent request can still win the race after the check above.
             return Result.Fail<FinancialDefinitionResponse>(new FinancialDefinitionError.DuplicateName());
         }
     }
@@ -61,6 +68,18 @@ public sealed class FinancialDefinitionHandler(
         if (invalidDetails is not null)
         {
             return Result.Fail<FinancialDefinitionResponse>(invalidDetails);
+        }
+
+        var existing = await repository.GetAsync(command.UserId, command.Id, cancellationToken);
+        if (existing is null)
+        {
+            return Result.Fail<FinancialDefinitionResponse>(new FinancialDefinitionError.NotFound());
+        }
+
+        if (await repository.NameExistsAsync(
+                command.UserId, existing.Kind, command.Details.Name, command.Id, cancellationToken))
+        {
+            return Result.Fail<FinancialDefinitionResponse>(new FinancialDefinitionError.DuplicateName());
         }
 
         try

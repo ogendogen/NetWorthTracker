@@ -1,13 +1,20 @@
+using System.IdentityModel.Tokens.Jwt;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Security.Claims;
+using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
 using NetWorthTracker.Application.Authentication.Interfaces;
 using NetWorthTracker.Application.User.Models.Login;
+using NetWorthTracker.Domain.FinancialDefinitions.Exceptions;
+using NetWorthTracker.Domain.FinancialDefinitions.Interfaces;
+using NetWorthTracker.Domain.FinancialDefinitions.Models;
 using NetWorthTracker.Domain.User.Models;
 using NetWorthTracker.Infrastructure;
 
@@ -64,8 +71,7 @@ public sealed class FinancialDefinitionEndpointTests
         await Assert.That(await deleted.Content.ReadAsStringAsync()).IsEmpty();
         using var missing = await client.GetAsync(location);
         await Assert.That(missing.StatusCode).IsEqualTo(HttpStatusCode.BadRequest);
-        await Assert.That((await ReadAsync<ValidationProblemDetails>(missing)).Errors.Keys)
-            .IsEquivalentTo(new[] { "id" });
+        await AssertProblemAsync(missing, "id", "definition_not_found");
         using var empty = await client.GetAsync($"{DefinitionsPath}?kind={kind}");
         await Assert.That(empty.StatusCode).IsEqualTo(HttpStatusCode.OK);
         await Assert.That(await ReadAsync<Definition[]>(empty)).IsEmpty();
@@ -85,15 +91,13 @@ public sealed class FinancialDefinitionEndpointTests
 
         await Assert.That(responses.Count(response => response.StatusCode == HttpStatusCode.Created)).IsEqualTo(1);
         var createConflict = responses.Single(response => response.StatusCode == HttpStatusCode.BadRequest);
-        await Assert.That((await ReadAsync<ValidationProblemDetails>(createConflict)).Errors.Keys)
-            .IsEquivalentTo(new[] { "name" });
+        await AssertProblemAsync(createConflict, "name", "duplicate_name");
 
         var cash = await CreateAsync(client, "asset", "Cash");
         var liability = await CreateAsync(client, "liability", "GOLD");
         using var updateConflict = await client.PutAsJsonAsync($"{DefinitionsPath}/{cash.Id}", new { name = " GoLd " });
         await Assert.That(updateConflict.StatusCode).IsEqualTo(HttpStatusCode.BadRequest);
-        await Assert.That((await ReadAsync<ValidationProblemDetails>(updateConflict)).Errors.Keys)
-            .IsEquivalentTo(new[] { "name" });
+        await AssertProblemAsync(updateConflict, "name", "duplicate_name");
 
         using var assets = await client.GetAsync($"{DefinitionsPath}?kind=asset");
         var assetDefinitions = await ReadAsync<Definition[]>(assets);
@@ -121,12 +125,29 @@ public sealed class FinancialDefinitionEndpointTests
         using var get = await other.GetAsync(foreignPath);
         using var put = await other.PutAsJsonAsync(foreignPath, new { name = "Renamed" });
         using var delete = await other.DeleteAsync(foreignPath);
-        await Assert.That(get.StatusCode).IsEqualTo(HttpStatusCode.BadRequest);
-        await Assert.That(put.StatusCode).IsEqualTo(HttpStatusCode.BadRequest);
-        await Assert.That(delete.StatusCode).IsEqualTo(HttpStatusCode.BadRequest);
+        await AssertProblemAsync(get, "id", "definition_not_found");
+        await AssertProblemAsync(put, "id", "definition_not_found");
+        await AssertProblemAsync(delete, "id", "definition_not_found");
 
         using var unchanged = await owner.GetAsync(foreignPath);
         await Assert.That(await ReadAsync<Definition>(unchanged)).IsEqualTo(ownedDefinition);
+    }
+
+    [Test]
+    public async Task GivenAnExistingName_WhenTheRepositoryIsCalledDirectly_ThenTheUniqueIndexIsReportedAsDuplicateName()
+    {
+        using var client = ApiFactory.CreateClient();
+        var userId = await SignInNewUserAsync(client);
+        await CreateAsync(client, "asset", "Gold");
+        var cash = await CreateAsync(client, "asset", "Cash");
+        await using var scope = ApiFactory.Services.CreateAsyncScope();
+        var repository = scope.ServiceProvider.GetRequiredService<IFinancialDefinitionRepository>();
+
+        await Assert.ThrowsAsync<DuplicateFinancialDefinitionNameException>(
+            async () => await repository.UpdateAsync(userId, cash.Id, " gold ", null, CancellationToken.None));
+        await Assert.ThrowsAsync<DuplicateFinancialDefinitionNameException>(
+            async () => await repository.AddAsync(
+                new FinancialDefinition(userId, FinancialDefinitionKind.Asset, "GOLD", null), CancellationToken.None));
     }
 
     [Test]
@@ -174,10 +195,17 @@ public sealed class FinancialDefinitionEndpointTests
         using var wrongPurpose = await client.GetAsync(list);
         await Assert.That(wrongPurpose.StatusCode).IsEqualTo(HttpStatusCode.Unauthorized);
 
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
-            "Bearer", tokenService.CreateLoginResponse($"missing-{Guid.NewGuid():N}").AccessToken);
-        using var unknownOwner = await client.GetAsync(list);
-        await Assert.That(unknownOwner.StatusCode).IsEqualTo(HttpStatusCode.Unauthorized);
+        var claimlessToken = new JwtSecurityTokenHandler().WriteToken(new JwtSecurityToken(
+            NetWorthTrackerApiFactory.JwtIssuer,
+            NetWorthTrackerApiFactory.JwtAudience,
+            [new Claim(JwtRegisteredClaimNames.Sub, "legacy-user"), new Claim(ClaimTypes.Name, "legacy-user")],
+            expires: DateTime.UtcNow.AddMinutes(5),
+            signingCredentials: new SigningCredentials(
+                new SymmetricSecurityKey(Encoding.UTF8.GetBytes(NetWorthTrackerApiFactory.JwtSigningKey)),
+                SecurityAlgorithms.HmacSha256)));
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", claimlessToken);
+        using var missingUserId = await client.GetAsync(list);
+        await Assert.That(missingUserId.StatusCode).IsEqualTo(HttpStatusCode.Unauthorized);
     }
 
     [Test]
@@ -198,6 +226,23 @@ public sealed class FinancialDefinitionEndpointTests
             .Select(kind => kind.GetString() ?? throw new JsonException("A definition kind must be a string."))
             .ToArray();
         await Assert.That(kinds).IsEquivalentTo(new[] { "asset", "liability" });
+
+        var schemas = json.RootElement.GetProperty("components").GetProperty("schemas");
+        foreach (var request in new[] { "CreateFinancialDefinitionRequest", "UpdateFinancialDefinitionRequest" })
+        {
+            var properties = schemas.GetProperty(request).GetProperty("properties");
+            await Assert.That(properties.GetProperty("name").GetProperty("maxLength").GetInt32()).IsEqualTo(100);
+            await Assert.That(properties.GetProperty("notes").GetProperty("maxLength").GetInt32()).IsEqualTo(500);
+        }
+    }
+
+    private static async Task AssertProblemAsync(HttpResponseMessage response, string field, string code)
+    {
+        await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.BadRequest);
+        var problem = await ReadAsync<ValidationProblemDetails>(response);
+        await Assert.That(problem.Errors.Keys).IsEquivalentTo(new[] { field });
+        await Assert.That(problem.Extensions.TryGetValue("code", out var actual) ? actual?.ToString() : null)
+            .IsEqualTo(code);
     }
 
     private static async Task<T> ReadAsync<T>(HttpResponseMessage response)
@@ -211,7 +256,7 @@ public sealed class FinancialDefinitionEndpointTests
         return await ReadAsync<Definition>(response);
     }
 
-    private async Task SignInNewUserAsync(HttpClient client)
+    private async Task<Guid> SignInNewUserAsync(HttpClient client)
     {
         var id = Guid.NewGuid();
         var username = id.ToString("N");
@@ -233,6 +278,7 @@ public sealed class FinancialDefinitionEndpointTests
         login.EnsureSuccessStatusCode();
         var response = await ReadAsync<LoginResponse>(login);
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", response.AccessToken);
+        return id;
     }
 
     private sealed record Definition(long Id, string Kind, string Name, string? Notes);

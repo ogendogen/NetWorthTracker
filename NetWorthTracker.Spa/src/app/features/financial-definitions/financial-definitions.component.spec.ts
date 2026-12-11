@@ -134,7 +134,10 @@ describe('Financial definition pages', () => {
     const duplicate = http.expectOne({ method: 'PUT', url: updateUrl });
     expect(duplicate.request.body).toEqual({ name: 'Cash', notes: 'Keep these notes' });
     duplicate.flush(
-      { errors: { name: ['A definition with that name already exists in this list.'] } },
+      {
+        code: 'duplicate_name',
+        errors: { name: ['A definition with that name already exists in this list.'] },
+      },
       { status: 400, statusText: 'Bad Request' },
     );
 

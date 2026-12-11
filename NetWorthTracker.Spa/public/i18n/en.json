@@ -136,8 +136,8 @@
     },
     "errors": {
       "nameRequired": "Enter a name.",
-      "nameTooLong": "Use 100 characters or fewer for the name.",
-      "notesTooLong": "Use 500 characters or fewer for notes.",
+      "nameTooLong": "Use {{ max }} characters or fewer for the name.",
+      "notesTooLong": "Use {{ max }} characters or fewer for notes.",
       "duplicate": "That name is already in this list.",
       "load": "We could not load your definitions.",
       "save": "We could not save the definition. Check the details and try again.",

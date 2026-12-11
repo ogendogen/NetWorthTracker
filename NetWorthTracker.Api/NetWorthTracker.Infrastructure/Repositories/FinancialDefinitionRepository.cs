@@ -21,58 +21,69 @@ public sealed class FinancialDefinitionRepository(NetWorthTrackerDbContext conte
     public Task<FinancialDefinition?> GetAsync(Guid userId, long id, CancellationToken cancellationToken) =>
         OwnedDefinition(userId, id).AsNoTracking().SingleOrDefaultAsync(cancellationToken);
 
+    public async Task<bool> NameExistsAsync(
+        Guid userId, FinancialDefinitionKind kind, string name, long? excludedId, CancellationToken cancellationToken)
+    {
+        var nameKey = FinancialDefinition.CreateNameKey(name);
+        var query = context.FinancialDefinitions.Where(definition =>
+            definition.UserId == userId && definition.Kind == kind && definition.NameKey == nameKey);
+        if (excludedId is { } id)
+        {
+            query = query.Where(definition => definition.Id != id);
+        }
+
+        return await query.AnyAsync(cancellationToken);
+    }
+
     public async Task AddAsync(FinancialDefinition definition, CancellationToken cancellationToken)
     {
         context.FinancialDefinitions.Add(definition);
-        await SaveChangesAsync(cancellationToken);
+        try
+        {
+            await context.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException exception) when (IsDuplicateName(exception))
+        {
+            throw new DuplicateFinancialDefinitionNameException(exception);
+        }
     }
 
     public async Task<FinancialDefinition?> UpdateAsync(
         Guid userId, long id, string name, string? notes, CancellationToken cancellationToken)
     {
-        var definition = await OwnedDefinition(userId, id).SingleOrDefaultAsync(cancellationToken);
-        if (definition is null)
-        {
-            return null;
-        }
+        var normalizedName = FinancialDefinition.NormalizeName(name);
+        var nameKey = FinancialDefinition.CreateNameKey(name);
+        var normalizedNotes = FinancialDefinition.NormalizeNotes(notes);
 
-        definition.UpdateDetails(name, notes);
-        var entry = context.Entry(definition);
-        entry.Property(item => item.Name).IsModified = true;
-        entry.Property(item => item.NameKey).IsModified = true;
-        entry.Property(item => item.Notes).IsModified = true;
-
+        int updated;
         try
         {
-            await SaveChangesAsync(cancellationToken);
+            updated = await OwnedDefinition(userId, id).ExecuteUpdateAsync(
+                setters => setters
+                    .SetProperty(definition => definition.Name, normalizedName)
+                    .SetProperty(definition => definition.NameKey, nameKey)
+                    .SetProperty(definition => definition.Notes, normalizedNotes),
+                cancellationToken);
         }
-        catch (DbUpdateConcurrencyException)
+        catch (Exception exception) when (IsDuplicateName(exception))
         {
-            return null;
+            throw new DuplicateFinancialDefinitionNameException(exception);
         }
 
-        return definition;
+        return updated == 0 ? null : await GetAsync(userId, id, cancellationToken);
     }
 
     public async Task<bool> DeleteAsync(Guid userId, long id, CancellationToken cancellationToken) =>
         await OwnedDefinition(userId, id).ExecuteDeleteAsync(cancellationToken) > 0;
 
-    private IQueryable<FinancialDefinition> OwnedDefinition(Guid userId, long id) =>
-        context.FinancialDefinitions.Where(definition => definition.UserId == userId && definition.Id == id);
-
-    private async Task SaveChangesAsync(CancellationToken cancellationToken)
-    {
-        try
-        {
-            await context.SaveChangesAsync(cancellationToken);
-        }
-        catch (DbUpdateException exception) when (exception.InnerException is PostgresException
+    // SaveChanges wraps the provider error in DbUpdateException; ExecuteUpdate does not.
+    private static bool IsDuplicateName(Exception exception) =>
+        (exception as PostgresException ?? exception.InnerException as PostgresException) is
         {
             SqlState: PostgresErrorCodes.UniqueViolation,
             ConstraintName: FinancialDefinitionConfiguration.UniqueNameIndex
-        })
-        {
-            throw new DuplicateFinancialDefinitionNameException(exception);
-        }
-    }
+        };
+
+    private IQueryable<FinancialDefinition> OwnedDefinition(Guid userId, long id) =>
+        context.FinancialDefinitions.Where(definition => definition.UserId == userId && definition.Id == id);
 }

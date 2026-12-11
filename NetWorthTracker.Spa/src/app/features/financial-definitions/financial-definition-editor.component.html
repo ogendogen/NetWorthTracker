@@ -12,7 +12,7 @@
         [readonly]="saving()"
       />
       @if (nameError; as error) {
-        <mat-error>{{ error | translate }}</mat-error>
+        <mat-error>{{ error | translate: { max: limits.nameMaxLength } }}</mat-error>
       }
     </mat-form-field>
 
@@ -26,7 +26,9 @@
         [readonly]="saving()"
       ></textarea>
       @if (form.controls.notes.hasError('maxlength')) {
-        <mat-error>{{ 'financialDefinitions.errors.notesTooLong' | translate }}</mat-error>
+        <mat-error>{{
+          'financialDefinitions.errors.notesTooLong' | translate: { max: limits.notesMaxLength }
+        }}</mat-error>
       }
     </mat-form-field>
 

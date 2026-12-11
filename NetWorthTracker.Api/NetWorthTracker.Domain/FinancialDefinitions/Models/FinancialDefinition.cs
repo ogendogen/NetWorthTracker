@@ -28,10 +28,16 @@ public sealed class FinancialDefinition
 
     public string? Notes { get; private set; }
 
+    public static string NormalizeName(string name) => name.Trim();
+
+    public static string CreateNameKey(string name) => NormalizeName(name).ToUpperInvariant();
+
+    public static string? NormalizeNotes(string? notes) => string.IsNullOrWhiteSpace(notes) ? null : notes;
+
     public void UpdateDetails(string name, string? notes)
     {
-        Name = name.Trim();
-        NameKey = Name.ToUpperInvariant();
-        Notes = string.IsNullOrWhiteSpace(notes) ? null : notes;
+        Name = NormalizeName(name);
+        NameKey = CreateNameKey(name);
+        Notes = NormalizeNotes(notes);
     }
 }

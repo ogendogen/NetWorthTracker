@@ -17,6 +17,7 @@ public class TokenServiceTests
         // Arrange
         const string username = "test-user";
         const string issuer = "test-issuer";
+        var userId = Guid.NewGuid();
         const string audience = "test-audience";
         const string signingKey = "test-signing-key-with-at-least-32-characters";
         const int lifetimeMinutes = 60;
@@ -34,7 +35,7 @@ public class TokenServiceTests
         var earliestExpiry = DateTimeOffset.UtcNow.AddMinutes(lifetimeMinutes);
 
         // Act
-        var response = tokenService.CreateLoginResponse(username);
+        var response = tokenService.CreateLoginResponse(userId, username);
         var latestExpiry = DateTimeOffset.UtcNow.AddMinutes(lifetimeMinutes);
 
         // Assert
@@ -62,6 +63,7 @@ public class TokenServiceTests
         await Assert.That(jwtToken.Audiences).Contains(audience);
         await Assert.That(jwtToken.Subject).IsEqualTo(username);
         await Assert.That(principal.Identity?.Name).IsEqualTo(username);
+        await Assert.That(principal.FindFirst(TokenService.UserIdClaimType)?.Value).IsEqualTo(userId.ToString());
     }
 
     [Test]

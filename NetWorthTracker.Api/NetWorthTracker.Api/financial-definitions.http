@@ -23,7 +23,7 @@ Content-Type: application/json
 GET {{baseUrl}}/financial-definitions/{{definitionId}}
 Authorization: Bearer {{accessToken}}
 
-### Try a duplicate before renaming or deleting the original (400 with a name error)
+### Try a duplicate before renaming or deleting the original (400 with a name error and code "duplicate_name")
 POST {{baseUrl}}/financial-definitions
 Authorization: Bearer {{accessToken}}
 Content-Type: application/json
@@ -46,6 +46,6 @@ Content-Type: application/json
 DELETE {{baseUrl}}/financial-definitions/{{definitionId}}
 Authorization: Bearer {{accessToken}}
 
-### Verify the deleted ID is no longer available (400 with an id error)
+### Verify the deleted ID is no longer available (400 with an id error and code "definition_not_found")
 GET {{baseUrl}}/financial-definitions/{{definitionId}}
 Authorization: Bearer {{accessToken}}

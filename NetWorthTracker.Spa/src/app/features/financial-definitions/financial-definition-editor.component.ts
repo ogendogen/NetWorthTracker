@@ -22,6 +22,8 @@ import { MatInputModule } from '@angular/material/input';
 import { TranslatePipe } from '@ngx-translate/core';
 import { finalize } from 'rxjs';
 import {
+  DUPLICATE_NAME_ERROR_CODE,
+  FINANCIAL_DEFINITION_LIMITS,
   FinancialDefinition,
   FinancialDefinitionKind,
 } from '../../core/data/financial-definition.models';
@@ -38,7 +40,7 @@ const nameValidator: ValidatorFn = (control) => {
   if (typeof name !== 'string' || !name.trim()) {
     return { required: true };
   }
-  return name.trim().length > 100 ? { maxlength: true } : null;
+  return name.trim().length > FINANCIAL_DEFINITION_LIMITS.nameMaxLength ? { maxlength: true } : null;
 };
 
 const nameMessages = [
@@ -47,7 +49,6 @@ const nameMessages = [
   { error: 'duplicate', translationKey: 'financialDefinitions.errors.duplicate' },
 ];
 
-// The client already enforces the other name rules, so a server name error means a duplicate.
 function isDuplicateNameError(error: unknown): boolean {
   if (!(error instanceof HttpErrorResponse) || error.status !== 400) {
     return false;
@@ -57,10 +58,8 @@ function isDuplicateNameError(error: unknown): boolean {
   return (
     typeof body === 'object' &&
     body !== null &&
-    'errors' in body &&
-    typeof body.errors === 'object' &&
-    body.errors !== null &&
-    'name' in body.errors
+    'code' in body &&
+    body.code === DUPLICATE_NAME_ERROR_CODE
   );
 }
 
@@ -104,9 +103,13 @@ export class FinancialDefinitionEditorComponent {
   protected readonly titleKey = `financialDefinitions.${this.data.kind}.${this.data.definition ? 'edit' : 'add'}`;
   protected readonly saving = signal(false);
   protected readonly saveFailed = signal(false);
+  protected readonly limits = FINANCIAL_DEFINITION_LIMITS;
   protected readonly form = inject(NonNullableFormBuilder).group({
     name: [this.data.definition?.name ?? '', nameValidator],
-    notes: [this.data.definition?.notes ?? '', Validators.maxLength(500)],
+    notes: [
+      this.data.definition?.notes ?? '',
+      Validators.maxLength(FINANCIAL_DEFINITION_LIMITS.notesMaxLength),
+    ],
   });
 
   protected get nameError(): string {

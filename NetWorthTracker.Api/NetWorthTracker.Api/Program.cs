@@ -44,7 +44,7 @@ if (builder.Environment.IsProduction()
 
 builder.Services.AddControllers().AddJsonOptions(options => ConfigureFinancialDefinitionJson(options.JsonSerializerOptions));
 builder.Services.ConfigureHttpJsonOptions(options => ConfigureFinancialDefinitionJson(options.SerializerOptions));
-builder.Services.AddOpenApi();
+builder.Services.AddOpenApi(options => options.AddSchemaTransformer<FinancialDefinitionLimitsSchemaTransformer>());
 builder.Services.AddOptions<JwtSettings>()
     .BindConfiguration(JwtSettings.SectionName)
     .Validate(

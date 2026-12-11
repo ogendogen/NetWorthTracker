@@ -9,6 +9,9 @@ public interface IFinancialDefinitionRepository
 
     Task<FinancialDefinition?> GetAsync(Guid userId, long id, CancellationToken cancellationToken);
 
+    Task<bool> NameExistsAsync(
+        Guid userId, FinancialDefinitionKind kind, string name, long? excludedId, CancellationToken cancellationToken);
+
     Task AddAsync(FinancialDefinition definition, CancellationToken cancellationToken);
 
     Task<FinancialDefinition?> UpdateAsync(

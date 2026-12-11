@@ -19,7 +19,6 @@ internal sealed class FinancialDefinitionConfiguration : IEntityTypeConfiguratio
             .WithMany()
             .HasForeignKey(definition => definition.UserId)
             .OnDelete(DeleteBehavior.Cascade);
-        builder.Property(definition => definition.UserId).IsConcurrencyToken();
         builder.Property(definition => definition.Kind).HasConversion<string>().HasMaxLength(16);
         builder.Property(definition => definition.Name).HasMaxLength(FinancialDefinition.NameMaxLength);
         builder.Property(definition => definition.NameKey).HasMaxLength(FinancialDefinition.NameMaxLength);
