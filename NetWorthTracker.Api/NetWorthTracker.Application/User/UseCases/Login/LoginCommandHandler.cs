@@ -27,14 +27,16 @@ public class LoginCommandHandler : BaseRequestHandler<LoginCommand, LoginRespons
         LoginCommand request,
         CancellationToken cancellationToken)
     {
-        var result = await _userRepository.LoginAsync(request.Username, request.Password, cancellationToken);
+        var userId = await _userRepository.LoginAsync(request.Username, request.Password, cancellationToken)
+            ? await _userRepository.GetUserIdByLoginAsync(request.Username, cancellationToken)
+            : null;
 
-        if (!result)
+        if (userId is null)
         {
             return Result.Fail("User with provided credentials does not exist.");
         }
 
-        var token = _tokenService.CreateLoginResponse(request.Username);
+        var token = _tokenService.CreateLoginResponse(userId.Value, request.Username);
 
         return Result.Ok(new LoginResponse(token.AccessToken, token.ExpiresAt, token.UserName));
     }

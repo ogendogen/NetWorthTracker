@@ -1,0 +1,92 @@
+<section aria-labelledby="definitions-title">
+  <header class="definitions-header">
+    <div>
+      <h1 id="definitions-title">{{ translationPrefix() + '.title' | translate }}</h1>
+      <p>{{ translationPrefix() + '.description' | translate }}</p>
+    </div>
+    <button
+      #addButton
+      mat-flat-button
+      type="button"
+      [disabled]="loading() || loadFailed()"
+      [attr.aria-disabled]="deleting() ? 'true' : null"
+      (click)="openEditor()"
+    >
+      {{ translationPrefix() + '.add' | translate }}
+    </button>
+  </header>
+
+  @if (loading()) {
+    <p role="status">{{ 'financialDefinitions.loading' | translate }}</p>
+  } @else if (loadFailed()) {
+    <p role="alert">{{ 'financialDefinitions.errors.load' | translate }}</p>
+    <button mat-stroked-button type="button" (click)="loadDefinitions()">
+      {{ 'financialDefinitions.retry' | translate }}
+    </button>
+  } @else if (sortedDefinitions().length === 0) {
+    <p>{{ translationPrefix() + '.empty' | translate }}</p>
+  } @else {
+    <ul class="definition-list" role="list">
+      @for (definition of sortedDefinitions(); track definition.id) {
+        <li #row class="definition-row">
+          <div class="definition-details">
+            <h2>{{ definition.name }}</h2>
+            @if (definition.notes) {
+              <p>{{ definition.notes }}</p>
+            }
+          </div>
+          <div class="definition-actions">
+            <button
+              mat-button
+              type="button"
+              [attr.aria-label]="
+                'financialDefinitions.editLabel' | translate: { name: definition.name }
+              "
+              [attr.aria-disabled]="deleting() ? 'true' : null"
+              (click)="openEditor(definition)"
+            >
+              {{ 'financialDefinitions.edit' | translate }}
+            </button>
+            <button
+              mat-button
+              type="button"
+              [attr.aria-label]="
+                'financialDefinitions.deleteLabel' | translate: { name: definition.name }
+              "
+              [attr.aria-disabled]="deleting() ? 'true' : null"
+              (click)="confirmDelete(definition, row)"
+            >
+              {{ 'financialDefinitions.delete' | translate }}
+            </button>
+          </div>
+        </li>
+      }
+    </ul>
+  }
+
+  <div role="status">
+    @if (deleting()) {
+      <p>{{ 'financialDefinitions.deleting' | translate }}</p>
+    } @else if (status(); as message) {
+      <p>{{ message | translate }}</p>
+    }
+  </div>
+  @if (deleteFailed()) {
+    <p role="alert">{{ 'financialDefinitions.errors.delete' | translate }}</p>
+  }
+</section>
+
+<ng-template #deleteConfirmation let-definition>
+  <h2 mat-dialog-title>{{ 'financialDefinitions.deleteTitle' | translate }}</h2>
+  <mat-dialog-content id="delete-definition-message">
+    {{ 'financialDefinitions.deletePrompt' | translate: { name: definition.name } }}
+  </mat-dialog-content>
+  <mat-dialog-actions align="end">
+    <button mat-button mat-dialog-close type="button" cdkFocusInitial>
+      {{ 'financialDefinitions.cancel' | translate }}
+    </button>
+    <button mat-flat-button [mat-dialog-close]="true" type="button">
+      {{ 'financialDefinitions.delete' | translate }}
+    </button>
+  </mat-dialog-actions>
+</ng-template>

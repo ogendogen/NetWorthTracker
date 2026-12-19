@@ -42,6 +42,39 @@ public class LoginCommandHandlerTests
         await Assert.That(error).IsNotNull();
         await Assert.That(error.Message).IsEqualTo(expectedErrorMessage);
         userRepository.LoginAsync(username, password, cancellationToken).WasCalled(Times.Once);
-        tokenService.CreateLoginResponse(Any<string>()).WasNeverCalled();
+        tokenService.CreateLoginResponse(Any<Guid>(), Any<string>()).WasNeverCalled();
+    }
+
+    [Test]
+    public async Task GivenValidCredentials_WhenHandlingLogin_ThenIssuesTokenForThePersistedUserId()
+    {
+        // Arrange
+        const string username = "test-user";
+        const string password = "valid-password";
+        var userId = Guid.NewGuid();
+        var cancellationToken = new CancellationTokenSource().Token;
+        var expected = new LoginResponse("access-token", DateTimeOffset.UtcNow.AddHours(1), username);
+        var userRepository = IUserRepository.Mock();
+        var tokenService = ITokenService.Mock();
+        var logger = ILogger<LoginCommandHandler>.Mock();
+        using var services = new ServiceCollection()
+            .AddSingleton<IValidator<LoginCommand>, LoginCommandValidator>()
+            .BuildServiceProvider();
+        userRepository.LoginAsync(username, password, cancellationToken).Returns(true);
+        userRepository.GetUserIdByLoginAsync(username, cancellationToken).Returns(userId);
+        tokenService.CreateLoginResponse(userId, username).Returns(expected);
+        var handler = new LoginCommandHandler(
+            userRepository.Object,
+            tokenService.Object,
+            services,
+            logger: logger.Object);
+
+        // Act
+        var result = await handler.Handle(new LoginCommand(username, password), cancellationToken);
+
+        // Assert
+        await Assert.That(result.IsSuccess).IsTrue();
+        await Assert.That(result.Value).IsEqualTo(expected);
+        tokenService.CreateLoginResponse(userId, username).WasCalled(Times.Once);
     }
 }

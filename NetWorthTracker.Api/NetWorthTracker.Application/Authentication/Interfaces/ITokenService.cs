@@ -5,7 +5,7 @@ namespace NetWorthTracker.Application.Authentication.Interfaces;
 
 public interface ITokenService
 {
-    LoginResponse CreateLoginResponse(string userName);
+    LoginResponse CreateLoginResponse(Guid userId, string userName);
 
     string GenerateEmailToken(string userEmail);
 

@@ -14,6 +14,7 @@ namespace NetWorthTracker.Application.Authentication.Services;
 public sealed class TokenService : ITokenService
 {
     public const string PurposeClaimType = "purpose";
+    public const string UserIdClaimType = "user_id";
     public const string EmailConfirmationPurpose = "email_confirmation";
     public const string PasswordResetPurpose = "password_reset";
 
@@ -26,7 +27,7 @@ public sealed class TokenService : ITokenService
         _logger = logger;
     }
 
-    public LoginResponse CreateLoginResponse(string userName)
+    public LoginResponse CreateLoginResponse(Guid userId, string userName)
     {
         var expiresAt = DateTimeOffset.UtcNow.AddMinutes(_jwtSettings.LifetimeMinutes);
         var signingCredentials = new SigningCredentials(
@@ -38,7 +39,8 @@ public sealed class TokenService : ITokenService
             claims:
             [
                 new Claim(JwtRegisteredClaimNames.Sub, userName),
-                new Claim(ClaimTypes.Name, userName)
+                new Claim(ClaimTypes.Name, userName),
+                new Claim(UserIdClaimType, userId.ToString())
             ],
             notBefore: DateTime.UtcNow,
             expires: expiresAt.UtcDateTime,

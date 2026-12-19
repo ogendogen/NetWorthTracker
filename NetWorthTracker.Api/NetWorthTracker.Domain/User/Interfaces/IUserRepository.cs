@@ -18,6 +18,8 @@ public interface IUserRepository
         string email,
         CancellationToken cancellationToken = default);
 
+    Task<Guid?> GetUserIdByLoginAsync(string login, CancellationToken cancellationToken);
+
     Task<bool> ConfirmEmailByEmail(
         string email,
         CancellationToken cancellationToken = default);
