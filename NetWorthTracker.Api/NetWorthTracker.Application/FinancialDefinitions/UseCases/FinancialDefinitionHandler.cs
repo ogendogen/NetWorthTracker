@@ -15,12 +15,14 @@ public sealed class FinancialDefinitionHandler(
         IQueryHandler<GetFinancialDefinitionQuery, FinancialDefinitionResponse?>,
         ICommandHandler<CreateFinancialDefinitionCommand, Result<FinancialDefinitionResponse>>,
         ICommandHandler<UpdateFinancialDefinitionCommand, Result<FinancialDefinitionResponse>>,
-        ICommandHandler<DeleteFinancialDefinitionCommand, bool>
+        ICommandHandler<SetDefinitionArchivedCommand, bool>,
+        IQueryHandler<GetDeletionImpactQuery, DefinitionDeletionImpact?>,
+        ICommandHandler<DeleteFinancialDefinitionCommand, DefinitionDeletionResult>
 {
     public async ValueTask<IReadOnlyList<FinancialDefinitionResponse>> Handle(
         ListFinancialDefinitionsQuery query, CancellationToken cancellationToken)
     {
-        var definitions = await repository.ListAsync(query.UserId, query.Kind, cancellationToken);
+        var definitions = await repository.ListAsync(query.UserId, query.Kind, query.IncludeArchived, cancellationToken);
         return definitions.Select(ToResponse).ToArray();
     }
 
@@ -97,11 +99,17 @@ public sealed class FinancialDefinitionHandler(
         }
     }
 
-    public async ValueTask<bool> Handle(DeleteFinancialDefinitionCommand command, CancellationToken cancellationToken) =>
-        await repository.DeleteAsync(command.UserId, command.Id, cancellationToken);
+    public async ValueTask<bool> Handle(SetDefinitionArchivedCommand command, CancellationToken cancellationToken) =>
+        await repository.SetArchivedAsync(command.UserId, command.Id, command.Archived, cancellationToken);
+
+    public async ValueTask<DefinitionDeletionImpact?> Handle(GetDeletionImpactQuery query, CancellationToken cancellationToken) =>
+        await repository.GetDeletionImpactAsync(query.UserId, query.Id, cancellationToken);
+
+    public async ValueTask<DefinitionDeletionResult> Handle(DeleteFinancialDefinitionCommand command, CancellationToken cancellationToken) =>
+        await repository.DeleteAsync(command.UserId, command.Id, command.Confirmation, cancellationToken);
 
     private static FinancialDefinitionResponse ToResponse(FinancialDefinition definition) =>
-        new(definition.Id, definition.Kind, definition.Name, definition.Notes);
+        new(definition.Id, definition.Kind, definition.Name, definition.Notes, definition.IsArchived);
 
     private async Task<FinancialDefinitionError.InvalidDetails?> ValidateDetailsAsync(
         FinancialDefinitionDetails details, CancellationToken cancellationToken)

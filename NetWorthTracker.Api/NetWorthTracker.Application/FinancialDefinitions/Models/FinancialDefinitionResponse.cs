@@ -7,4 +7,5 @@ public sealed record FinancialDefinitionResponse(
     long Id,
     FinancialDefinitionKind Kind,
     string Name,
-    string? Notes);
+    string? Notes,
+    bool IsArchived);

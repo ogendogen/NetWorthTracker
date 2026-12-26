@@ -20,6 +20,7 @@ import { MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { TranslatePipe } from '@ngx-translate/core';
 import { finalize } from 'rxjs';
 import {
+  DeletionImpact,
   FinancialDefinition,
   FinancialDefinitionKind,
 } from '../../core/data/financial-definition.models';
@@ -48,6 +49,8 @@ export class FinancialDefinitionsComponent implements OnInit {
       read: ElementRef,
     },
   );
+  private readonly archiveConfirmation =
+    viewChild.required<TemplateRef<unknown>>('archiveConfirmation');
   private readonly deleteConfirmation =
     viewChild.required<TemplateRef<unknown>>('deleteConfirmation');
   private readonly definitions = signal<readonly FinancialDefinition[]>([]);
@@ -55,10 +58,13 @@ export class FinancialDefinitionsComponent implements OnInit {
   readonly kind = input.required<FinancialDefinitionKind>();
 
   protected readonly translationPrefix = computed(() => `financialDefinitions.${this.kind()}`);
+  protected readonly showArchived = signal(false);
   protected readonly sortedDefinitions = computed(() =>
-    [...this.definitions()].sort((first, second) =>
-      first.name.localeCompare(second.name, undefined, { sensitivity: 'base' }),
-    ),
+    this.definitions()
+      .filter((item) => this.showArchived() || !item.isArchived)
+      .sort((first, second) =>
+        first.name.localeCompare(second.name, undefined, { sensitivity: 'base' }),
+      ),
   );
   protected readonly loading = signal(true);
   protected readonly loadFailed = signal(false);
@@ -74,7 +80,7 @@ export class FinancialDefinitionsComponent implements OnInit {
     this.loading.set(true);
     this.loadFailed.set(false);
     this.service
-      .list(this.kind())
+      .list(this.kind(), true)
       .pipe(
         takeUntilDestroyed(this.destroyRef),
         finalize(() => this.loading.set(false)),
@@ -121,32 +127,107 @@ export class FinancialDefinitionsComponent implements OnInit {
       });
   }
 
-  protected confirmDelete(definition: FinancialDefinition, row: HTMLElement): void {
+  protected toggleArchived(definition: FinancialDefinition, row: HTMLElement): void {
     if (this.deleting()) {
       return;
     }
 
-    this.clearFeedback();
     this.dialog
-      .open<unknown, FinancialDefinition, boolean>(this.deleteConfirmation(), {
+      .open<unknown, FinancialDefinition, boolean>(this.archiveConfirmation(), {
         data: definition,
         role: 'alertdialog',
         ariaModal: true,
-        ariaDescribedBy: 'delete-definition-message',
+        ariaDescribedBy: 'archive-definition-message',
       })
       .afterClosed()
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((confirmed) => {
         if (confirmed === true) {
-          this.deleteDefinition(definition, row);
+          this.changeArchived(definition, row);
         }
       });
   }
 
-  private deleteDefinition(definition: FinancialDefinition, row: HTMLElement): void {
+  protected confirmDelete(definition: FinancialDefinition, row: HTMLElement): void {
+    if (this.deleting()) {
+      return;
+    }
+    this.clearFeedback();
     this.deleting.set(true);
     this.service
-      .remove(definition.id)
+      .deletionImpact(definition.id)
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.deleting.set(false)),
+      )
+      .subscribe({
+        next: (impact) => this.openDeleteConfirmation(definition, row, impact),
+        error: () => this.deleteFailed.set(true),
+      });
+  }
+
+  private openDeleteConfirmation(
+    definition: FinancialDefinition,
+    row: HTMLElement,
+    impact: DeletionImpact,
+  ): void {
+    this.dialog
+      .open<unknown, FinancialDefinition & DeletionImpact, 'delete' | 'archive'>(
+        this.deleteConfirmation(),
+        {
+          data: { ...definition, ...impact },
+          role: 'alertdialog',
+          ariaModal: true,
+          ariaDescribedBy: 'delete-definition-message',
+        },
+      )
+      .afterClosed()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((action) => {
+        if (action === 'delete') {
+          this.deleteDefinition(definition, row, impact.confirmation);
+        } else if (action === 'archive') {
+          this.changeArchived(definition, row);
+        }
+      });
+  }
+
+  private changeArchived(definition: FinancialDefinition, row: HTMLElement): void {
+    const archived = !definition.isArchived;
+    this.clearFeedback();
+    this.deleting.set(true);
+    this.service
+      .setArchived(definition.id, archived)
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.deleting.set(false)),
+      )
+      .subscribe({
+        next: () => {
+          if (archived && !this.showArchived() && row.contains(this.document.activeElement)) {
+            this.addButton().nativeElement.focus();
+          }
+          this.definitions.update((items) =>
+            items.map((item) =>
+              item.id === definition.id ? { ...item, isArchived: archived } : item,
+            ),
+          );
+          this.status.set(
+            archived ? 'financialDefinitions.archived' : 'financialDefinitions.restored',
+          );
+        },
+        error: () => this.deleteFailed.set(true),
+      });
+  }
+
+  private deleteDefinition(
+    definition: FinancialDefinition,
+    row: HTMLElement,
+    confirmation: string,
+  ): void {
+    this.deleting.set(true);
+    this.service
+      .remove(definition.id, confirmation)
       .pipe(
         takeUntilDestroyed(this.destroyRef),
         finalize(() => this.deleting.set(false)),

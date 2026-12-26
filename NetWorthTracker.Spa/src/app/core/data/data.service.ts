@@ -9,7 +9,7 @@ export class DataService {
   private readonly http = inject(HttpClient);
   private readonly apiBaseUrl = inject(API_BASE_URL);
 
-  getSummary(): Observable<NetWorthSummary> {
-    return this.http.get<NetWorthSummary>(`${this.apiBaseUrl}/data`);
+  getSummary(): Observable<NetWorthSummary | null> {
+    return this.http.get<NetWorthSummary | null>(`${this.apiBaseUrl}/data`);
   }
 }

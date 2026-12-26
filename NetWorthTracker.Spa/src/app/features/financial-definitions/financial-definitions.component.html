@@ -16,6 +16,14 @@
     </button>
   </header>
 
+  <label>
+    <input
+      type="checkbox"
+      [checked]="showArchived()"
+      (change)="showArchived.set(!showArchived())"
+    />
+    {{ 'financialDefinitions.showArchived' | translate }}
+  </label>
   @if (loading()) {
     <p role="status">{{ 'financialDefinitions.loading' | translate }}</p>
   } @else if (loadFailed()) {
@@ -31,11 +39,33 @@
         <li #row class="definition-row">
           <div class="definition-details">
             <h2>{{ definition.name }}</h2>
+            @if (definition.isArchived) {
+              <p>{{ 'financialDefinitions.archivedLabel' | translate }}</p>
+            }
             @if (definition.notes) {
               <p>{{ definition.notes }}</p>
             }
           </div>
           <div class="definition-actions">
+            <button
+              mat-stroked-button
+              type="button"
+              [attr.aria-label]="
+                (definition.isArchived
+                  ? 'financialDefinitions.restoreLabel'
+                  : 'financialDefinitions.archiveLabel'
+                ) | translate: { name: definition.name }
+              "
+              [attr.aria-disabled]="deleting() ? 'true' : null"
+              (click)="toggleArchived(definition, row)"
+            >
+              {{
+                (definition.isArchived
+                  ? 'financialDefinitions.restore'
+                  : 'financialDefinitions.archive'
+                ) | translate
+              }}
+            </button>
             <button
               mat-button
               type="button"
@@ -76,16 +106,42 @@
   }
 </section>
 
-<ng-template #deleteConfirmation let-definition>
-  <h2 mat-dialog-title>{{ 'financialDefinitions.deleteTitle' | translate }}</h2>
-  <mat-dialog-content id="delete-definition-message">
-    {{ 'financialDefinitions.deletePrompt' | translate: { name: definition.name } }}
+<ng-template #archiveConfirmation let-definition>
+  @let action =
+    definition.isArchived ? 'financialDefinitions.restore' : 'financialDefinitions.archive';
+  <h2 mat-dialog-title>{{ action + 'Title' | translate }}</h2>
+  <mat-dialog-content id="archive-definition-message">
+    {{ action + 'Prompt' | translate: { name: definition.name } }}
   </mat-dialog-content>
   <mat-dialog-actions align="end">
     <button mat-button mat-dialog-close type="button" cdkFocusInitial>
       {{ 'financialDefinitions.cancel' | translate }}
     </button>
     <button mat-flat-button [mat-dialog-close]="true" type="button">
+      {{ action | translate }}
+    </button>
+  </mat-dialog-actions>
+</ng-template>
+
+<ng-template #deleteConfirmation let-definition>
+  <h2 mat-dialog-title>{{ 'financialDefinitions.deleteTitle' | translate }}</h2>
+  <mat-dialog-content id="delete-definition-message">
+    {{ 'financialDefinitions.deletePrompt' | translate: { name: definition.name } }}
+    <p>{{ 'financialDefinitions.impact' | translate: definition }}</p>
+    @if (!definition.isArchived) {
+      <p>{{ 'financialDefinitions.archiveAlternative' | translate }}</p>
+    }
+  </mat-dialog-content>
+  <mat-dialog-actions align="end">
+    <button mat-button mat-dialog-close type="button" cdkFocusInitial>
+      {{ 'financialDefinitions.cancel' | translate }}
+    </button>
+    @if (!definition.isArchived) {
+      <button mat-flat-button mat-dialog-close="archive" type="button">
+        {{ 'financialDefinitions.archiveInstead' | translate }}
+      </button>
+    }
+    <button mat-button mat-dialog-close="delete" type="button">
       {{ 'financialDefinitions.delete' | translate }}
     </button>
   </mat-dialog-actions>

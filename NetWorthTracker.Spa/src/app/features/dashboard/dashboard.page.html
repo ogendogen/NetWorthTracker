@@ -20,28 +20,28 @@
       <mat-card class="summary-card net-worth-card">
         <mat-card-header>
           <mat-card-subtitle>Net worth</mat-card-subtitle>
-          <mat-card-title>{{
-            summary.netWorth | currency: 'USD' : 'symbol' : '1.0-0'
-          }}</mat-card-title>
+          <mat-card-title>{{ summary.netWorth | pln }}</mat-card-title>
         </mat-card-header>
-        <mat-card-content>Updated {{ summary.updatedAt | date: 'medium' }}</mat-card-content>
+        <mat-card-content>As of {{ summary.entryDate | date: 'dd.MM.yyyy' }}</mat-card-content>
       </mat-card>
       <mat-card class="summary-card">
         <mat-card-header>
           <mat-card-subtitle>Assets</mat-card-subtitle>
-          <mat-card-title>{{
-            summary.assets | currency: 'USD' : 'symbol' : '1.0-0'
-          }}</mat-card-title>
+          <mat-card-title>{{ summary.assets | pln }}</mat-card-title>
         </mat-card-header>
       </mat-card>
       <mat-card class="summary-card">
         <mat-card-header>
           <mat-card-subtitle>Liabilities</mat-card-subtitle>
-          <mat-card-title>{{
-            summary.liabilities | currency: 'USD' : 'symbol' : '1.0-0'
-          }}</mat-card-title>
+          <mat-card-title>{{ summary.liabilities | pln }}</mat-card-title>
         </mat-card-header>
       </mat-card>
     </div>
+  } @else {
+    <p>
+      Define your <a routerLink="/assets">assets</a> or
+      <a routerLink="/liabilities">liabilities</a>, then record your first balances.
+    </p>
+    <a mat-flat-button routerLink="/new-entry">New entry</a>
   }
 </section>

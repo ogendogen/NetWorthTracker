@@ -8,6 +8,14 @@ export interface FinancialDefinitionDetails {
 export interface FinancialDefinition extends FinancialDefinitionDetails {
   readonly id: number;
   readonly kind: FinancialDefinitionKind;
+  readonly isArchived: boolean;
+}
+
+export interface DeletionImpact {
+  readonly name: string;
+  readonly affectedEntries: number;
+  readonly emptyEntries: number;
+  readonly confirmation: string;
 }
 
 // Mirrors FinancialDefinition.NameMaxLength and NotesMaxLength, which the API publishes as maxLength in OpenAPI.

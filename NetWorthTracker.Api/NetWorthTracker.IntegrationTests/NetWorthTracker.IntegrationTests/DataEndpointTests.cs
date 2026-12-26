@@ -1,7 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using NetWorthTracker.Api.Models;
 using NetWorthTracker.Application.User.Models.Login;
 
 namespace NetWorthTracker.IntegrationTests;
@@ -25,27 +24,18 @@ public class DataEndpointTests
     }
 
     [Test]
-    public async Task GivenAuthenticatedRequest_WhenGettingData_ThenReturnsNetWorthSummary()
+    public async Task GivenNoEntries_WhenGettingData_ThenReturnsNoContent()
     {
         // Arrange
         using var client = ApiFactory.CreateClient();
         var loginResponse = await LoginAsync(client);
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", loginResponse.AccessToken);
-        var earliestUpdatedAt = DateTimeOffset.UtcNow;
 
         // Act
         var response = await client.GetAsync("/data");
-        var latestUpdatedAt = DateTimeOffset.UtcNow;
 
         // Assert
-        await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.OK);
-        var summary = await response.Content.ReadFromJsonAsync<NetWorthSummary>()
-                      ?? throw new InvalidOperationException("Net worth summary content is required.");
-        await Assert.That(summary.NetWorth).IsEqualTo(125_500m);
-        await Assert.That(summary.Assets).IsEqualTo(168_750m);
-        await Assert.That(summary.Liabilities).IsEqualTo(43_250m);
-        await Assert.That(summary.UpdatedAt >= earliestUpdatedAt).IsTrue();
-        await Assert.That(summary.UpdatedAt <= latestUpdatedAt).IsTrue();
+        await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.NoContent);
     }
 
     [Test]

@@ -28,6 +28,8 @@ public sealed class FinancialDefinition
 
     public string? Notes { get; private set; }
 
+    public bool IsArchived { get; private set; }
+
     public static string NormalizeName(string name) => name.Trim();
 
     public static string CreateNameKey(string name) => NormalizeName(name).ToUpperInvariant();

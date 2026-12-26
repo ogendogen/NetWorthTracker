@@ -22,6 +22,65 @@ namespace NetWorthTracker.Infrastructure.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("NetWorthTracker.Domain.Entries.EntryValue", b =>
+                {
+                    b.Property<long>("EntryId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("DefinitionId")
+                        .HasColumnType("bigint");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("EntryId", "DefinitionId");
+
+                    b.HasIndex("UserId", "DefinitionId");
+
+                    b.HasIndex("UserId", "EntryId");
+
+                    b.ToTable("net_worth_entry_values", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_entry_value_non_negative", "\"Amount\" >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("NetWorthTracker.Domain.Entries.NetWorthEntry", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateOnly>("EntryDate")
+                        .HasColumnType("date");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "EntryDate")
+                        .IsUnique();
+
+                    b.ToTable("net_worth_entries", (string)null);
+                });
+
             modelBuilder.Entity("NetWorthTracker.Domain.FinancialDefinitions.Models.FinancialDefinition", b =>
                 {
                     b.Property<long>("Id")
@@ -29,6 +88,9 @@ namespace NetWorthTracker.Infrastructure.Migrations
                         .HasColumnType("bigint");
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<bool>("IsArchived")
+                        .HasColumnType("boolean");
 
                     b.Property<string>("Kind")
                         .IsRequired()
@@ -102,6 +164,34 @@ namespace NetWorthTracker.Infrastructure.Migrations
                     b.ToTable("users", (string)null);
                 });
 
+            modelBuilder.Entity("NetWorthTracker.Domain.Entries.EntryValue", b =>
+                {
+                    b.HasOne("NetWorthTracker.Domain.FinancialDefinitions.Models.FinancialDefinition", "Definition")
+                        .WithMany()
+                        .HasForeignKey("UserId", "DefinitionId")
+                        .HasPrincipalKey("UserId", "Id")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("NetWorthTracker.Domain.Entries.NetWorthEntry", null)
+                        .WithMany("Values")
+                        .HasForeignKey("UserId", "EntryId")
+                        .HasPrincipalKey("UserId", "Id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Definition");
+                });
+
+            modelBuilder.Entity("NetWorthTracker.Domain.Entries.NetWorthEntry", b =>
+                {
+                    b.HasOne("NetWorthTracker.Domain.User.Models.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("NetWorthTracker.Domain.FinancialDefinitions.Models.FinancialDefinition", b =>
                 {
                     b.HasOne("NetWorthTracker.Domain.User.Models.User", null)
@@ -109,6 +199,11 @@ namespace NetWorthTracker.Infrastructure.Migrations
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("NetWorthTracker.Domain.Entries.NetWorthEntry", b =>
+                {
+                    b.Navigation("Values");
                 });
 #pragma warning restore 612, 618
         }

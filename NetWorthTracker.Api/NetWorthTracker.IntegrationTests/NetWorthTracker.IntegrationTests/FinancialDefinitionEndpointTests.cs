@@ -23,6 +23,7 @@ namespace NetWorthTracker.IntegrationTests;
 public sealed class FinancialDefinitionEndpointTests
 {
     private const string DefinitionsPath = "/financial-definitions";
+    private const string EntriesPath = "/net-worth-entries";
 
     [ClassDataSource<NetWorthTrackerApiFactory>(Shared = SharedType.PerTestSession)]
     public required NetWorthTrackerApiFactory ApiFactory { get; init; }
@@ -40,7 +41,7 @@ public sealed class FinancialDefinitionEndpointTests
         await Assert.That(created.StatusCode).IsEqualTo(HttpStatusCode.Created);
         using var json = JsonDocument.Parse(await created.Content.ReadAsStringAsync());
         await Assert.That(json.RootElement.EnumerateObject().Select(property => property.Name).ToArray())
-            .IsEquivalentTo(new[] { "id", "kind", "name", "notes" });
+            .IsEquivalentTo(new[] { "id", "kind", "name", "notes", "isArchived" });
         var definition = await ReadAsync<Definition>(created);
         await Assert.That(definition.Name).IsEqualTo("Example");
         await Assert.That(definition.Notes).IsEqualTo(notes);
@@ -236,6 +237,104 @@ public sealed class FinancialDefinitionEndpointTests
         }
     }
 
+    [Test]
+    public async Task GivenRecordedBalances_WhenArchivingEditingAndRemoving_ThenHistoryIsPreservedUntilConfirmed()
+    {
+        using var client = ApiFactory.CreateClient();
+        await SignInNewUserAsync(client);
+        var cash = await CreateAsync(client, "asset", "Cash");
+        var loan = await CreateAsync(client, "liability", "Loan");
+        var loanPath = $"{DefinitionsPath}/{loan.Id}";
+        var january = new { entryDate = "2025-01-10", values = new[] { new Balance(cash.Id, 10.15m), new Balance(loan.Id, 30.25m) } };
+        using var created = await client.PostAsJsonAsync(EntriesPath, january);
+        await Assert.That(created.StatusCode).IsEqualTo(HttpStatusCode.Created);
+        var first = await ReadAsync<Entry>(created);
+        var firstPath = $"{EntriesPath}/{first.Id}";
+        var summary = await client.GetFromJsonAsync<Summary>("/data");
+        await Assert.That(summary!.NetWorth).IsEqualTo(-20.10m);
+        (await client.PostAsync($"{DefinitionsPath}/{cash.Id}/archive", null)).EnsureSuccessStatusCode();
+        await Assert.That((await client.GetFromJsonAsync<Definition[]>($"{DefinitionsPath}?kind=asset"))!).IsEmpty();
+        (await client.PutAsJsonAsync($"{DefinitionsPath}/{cash.Id}", new { name = "Wallet" })).EnsureSuccessStatusCode();
+        var details = await client.GetFromJsonAsync<Entry>(firstPath);
+        await Assert.That(details!.Values.Single(v => v.DefinitionId == cash.Id).Name).IsEqualTo("Wallet");
+        using var dashboard = JsonDocument.Parse(await client.GetStringAsync("/data"));
+        await Assert.That(dashboard.RootElement.GetProperty("netWorth").GetString()).IsEqualTo("-20.10");
+        using var february = await client.PostAsJsonAsync(EntriesPath, new
+        {
+            entryDate = "2025-02-10", values = new[] { new Balance(loan.Id, 100m) }
+        });
+        var second = await ReadAsync<Entry>(february.EnsureSuccessStatusCode());
+        var previous = await client.GetFromJsonAsync<Entry>($"{EntriesPath}/previous?date=2025-02-10");
+        await Assert.That(previous!.Id).IsEqualTo(first.Id);
+        var page = await client.GetFromJsonAsync<History>($"{EntriesPath}?definitionId={cash.Id}");
+        await Assert.That(page!.Entries[0].Amount).IsNull();
+        await Assert.That(page.Entries[1].Amount).IsEqualTo(10.15m);
+
+        var impact = await client.GetFromJsonAsync<DefinitionDeletionImpact>($"{loanPath}/deletion-impact");
+        await Assert.That(impact!.AffectedEntries).IsEqualTo(2);
+        await Assert.That(impact.EmptyEntries).IsEqualTo(1);
+        await AssertProblemAsync(await client.DeleteAsync(loanPath), "confirmation", "deletion_impact_changed");
+        var edit = new { january.entryDate, first.Version, values = new[] { new Balance(cash.Id, 0), new Balance(loan.Id, 40) } };
+        (await client.PutAsJsonAsync(firstPath, edit)).EnsureSuccessStatusCode();
+        await AssertProblemAsync(await client.PutAsJsonAsync(firstPath, edit), "version", "entry_modified");
+        await AssertProblemAsync(await client.DeleteAsync($"{loanPath}?confirmation={impact.Confirmation}"), "confirmation", "deletion_impact_changed");
+        impact = await client.GetFromJsonAsync<DefinitionDeletionImpact>($"{loanPath}/deletion-impact");
+        (await client.DeleteAsync($"{loanPath}?confirmation={impact!.Confirmation}")).EnsureSuccessStatusCode();
+        var history = await client.GetFromJsonAsync<History>(EntriesPath);
+        await Assert.That(history!.Entries[0].NetWorth).IsNull();
+        await Assert.That(history.Entries[1].NetWorth).IsEqualTo(0m);
+        await Assert.That((await client.GetFromJsonAsync<Summary>("/data"))!.Id).IsEqualTo(first.Id);
+
+        (await client.PostAsync($"{DefinitionsPath}/{cash.Id}/restore", null)).EnsureSuccessStatusCode();
+        using var refill = await client.PutAsJsonAsync($"{EntriesPath}/{second.Id}", new
+        {
+            entryDate = "2025-02-10", history.Entries[0].Version, values = new[] { new Balance(cash.Id, 12.50m) }
+        });
+        var refilled = await ReadAsync<Entry>(refill.EnsureSuccessStatusCode());
+        await Assert.That((await client.GetFromJsonAsync<Summary>("/data"))!.NetWorth).IsEqualTo(12.50m);
+        (await client.DeleteAsync($"{EntriesPath}/{second.Id}?version={refilled.Version}")).EnsureSuccessStatusCode();
+        await Assert.That((await client.GetFromJsonAsync<Summary>("/data"))!.NetWorth).IsEqualTo(0m);
+    }
+
+    [Test]
+    public async Task GivenTwoOwners_WhenSubmittingInvalidOrConcurrentEntries_ThenNoPartialOrForeignWritesAreAccepted()
+    {
+        using var client = ApiFactory.CreateClient();
+        using var other = ApiFactory.CreateClient();
+        await SignInNewUserAsync(client);
+        await SignInNewUserAsync(other);
+        var cash = await CreateAsync(client, "asset", "Cash");
+        var foreign = await CreateAsync(other, "asset", "Cash");
+        const string date = "2025-01-01";
+        Task<HttpResponseMessage> Save(params Balance[] values) =>
+            client.PostAsJsonAsync(EntriesPath, new { entryDate = date, values });
+
+        await AssertProblemAsync(await Save(new Balance(foreign.Id, 5)), "values", "definitions_changed");
+        await AssertProblemAsync(await Save(new Balance(cash.Id, -1)), "values", "invalid_amount");
+        await AssertProblemAsync(await Save(new Balance(cash.Id, 5.001m)), "values", "invalid_amount");
+        var amount = new Balance(cash.Id, 100);
+        await AssertProblemAsync(await Save(amount, amount), "values", "duplicate_definition_value");
+        await AssertProblemAsync(await Save(), "values", "missing_definition_value");
+        using var future = await client.PostAsJsonAsync(EntriesPath, new { entryDate = "9999-12-31", values = new[] { amount } });
+        await AssertProblemAsync(future, "entryDate", "future_entry_date");
+        var results = await Task.WhenAll(Save(amount), Save(amount));
+        var created = results.Single(r => r.StatusCode == HttpStatusCode.Created);
+        await AssertProblemAsync(results.Single(r => r != created), "entryDate", "duplicate_entry_date");
+        var entry = await ReadAsync<Entry>(created);
+        var path = $"{EntriesPath}/{entry.Id}";
+        var savings = await CreateAsync(client, "asset", "Savings");
+        using var missing = await client.PostAsJsonAsync(EntriesPath, new { entryDate = "2025-01-02", values = new[] { amount } });
+        await AssertProblemAsync(missing, "values", "definitions_changed");
+        using var previous = await client.GetAsync($"{EntriesPath}/previous?date={date}");
+        await Assert.That(previous.StatusCode).IsEqualTo(HttpStatusCode.NoContent);
+        var filtered = await client.GetFromJsonAsync<History>($"{EntriesPath}?from={date}&to={date}&definitionId={savings.Id}");
+        await Assert.That(filtered!.Entries.Single().Amount).IsNull();
+        await AssertProblemAsync(await other.GetAsync(path), "id", "entry_not_found");
+        await AssertProblemAsync(await other.DeleteAsync($"{path}?version={entry.Version}"), "id", "entry_not_found");
+        await Assert.That((await other.GetFromJsonAsync<History>(EntriesPath))!.Entries).IsEmpty();
+        await Assert.That((await client.GetAsync(path)).StatusCode).IsEqualTo(HttpStatusCode.OK);
+    }
+
     private static async Task AssertProblemAsync(HttpResponseMessage response, string field, string code)
     {
         await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.BadRequest);
@@ -282,4 +381,12 @@ public sealed class FinancialDefinitionEndpointTests
     }
 
     private sealed record Definition(long Id, string Kind, string Name, string? Notes);
+
+    private sealed record Entry(long Id, Guid Version, Balance[] Values);
+
+    private sealed record Balance(long DefinitionId, decimal Amount, string? Name = null);
+
+    private sealed record History(Summary[] Entries);
+
+    private sealed record Summary(long Id, Guid Version, decimal? NetWorth, decimal? Amount);
 }

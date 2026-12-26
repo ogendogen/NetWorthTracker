@@ -77,6 +77,7 @@ export const routes: Routes = [
       ...functionalities.map((feature) => ({
         path: feature.path,
         title: feature.label,
+        canDeactivate: feature.canDeactivate,
         loadComponent: feature.loadComponent,
       })),
     ],
