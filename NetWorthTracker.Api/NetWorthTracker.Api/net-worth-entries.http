@@ -1,0 +1,53 @@
+@baseUrl = http://localhost:5062
+@entryId = {{createEntry.response.body.$.id}}
+
+# Set accessToken, assetId and liabilityId locally. Include every active definition once.
+
+### Create an entry (201); repeating it returns duplicate_entry_date
+# @name createEntry
+POST {{baseUrl}}/net-worth-entries
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "entryDate": "2025-01-31",
+  "values": [
+    { "definitionId": {{assetId}}, "amount": "1250.50" },
+    { "definitionId": {{liabilityId}}, "amount": "200.00" }
+  ]
+}
+
+### History with individual balance
+GET {{baseUrl}}/net-worth-entries?from=2025-01-01&to=2025-02-28&page=1&definitionId={{assetId}}
+Authorization: Bearer {{accessToken}}
+
+### Details
+GET {{baseUrl}}/net-worth-entries/{{entryId}}
+Authorization: Bearer {{accessToken}}
+
+### Previous non-empty entry
+GET {{baseUrl}}/net-worth-entries/previous?date=2025-02-01
+Authorization: Bearer {{accessToken}}
+
+### Update; replaying the original version returns entry_modified
+# @name updateEntry
+PUT {{baseUrl}}/net-worth-entries/{{entryId}}
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "entryDate": "2025-01-31",
+  "version": "{{createEntry.response.body.$.version}}",
+  "values": [
+    { "definitionId": {{assetId}}, "amount": "1250.50" },
+    { "definitionId": {{liabilityId}}, "amount": "0.00" }
+  ]
+}
+
+### Latest summary
+GET {{baseUrl}}/data
+Authorization: Bearer {{accessToken}}
+
+### Delete this test entry only
+DELETE {{baseUrl}}/net-worth-entries/{{entryId}}?version={{updateEntry.response.body.$.version}}
+Authorization: Bearer {{accessToken}}

@@ -1,10 +1,12 @@
 import { Type } from '@angular/core';
+import { Route } from '@angular/router';
 
 export interface FunctionalityDefinition {
   path: string;
   label: string;
   icon: string;
   loadComponent: () => Promise<Type<unknown>>;
+  canDeactivate?: Route['canDeactivate'];
 }
 
 export const functionalities: readonly FunctionalityDefinition[] = [
@@ -14,6 +16,14 @@ export const functionalities: readonly FunctionalityDefinition[] = [
     icon: 'space_dashboard',
     loadComponent: () =>
       import('./dashboard/dashboard.page').then((module) => module.DashboardPageComponent),
+  },
+  {
+    path: 'new-entry',
+    label: 'New entry',
+    icon: 'add_chart',
+    loadComponent: () =>
+      import('./new-entry/new-entry.page').then((module) => module.NewEntryPageComponent),
+    canDeactivate: [(component: { canLeave(): boolean }) => component.canLeave()],
   },
   {
     path: 'assets',

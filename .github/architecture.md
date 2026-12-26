@@ -4,7 +4,7 @@
 
 | Area              | Location                                                                                | Responsibility                                                                            |
 | ----------------- | --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| API               | `NetWorthTracker.Api/NetWorthTracker.Api`                                               | .NET 10 HTTP API, composition root, controllers, JWT, and mock net-worth data.            |
+| API               | `NetWorthTracker.Api/NetWorthTracker.Api`                                               | .NET 10 HTTP API, composition root, controllers, JWT, and net-worth snapshots.          |
 | Application       | `NetWorthTracker.Api/NetWorthTracker.Application`                                       | CQRS/MediatR commands, handlers, application models, and authentication services.         |
 | Domain            | `NetWorthTracker.Api/NetWorthTracker.Domain`                                            | Domain models and repository contracts; no infrastructure dependencies.                   |
 | Infrastructure    | `NetWorthTracker.Api/NetWorthTracker.Infrastructure`                                    | EF Core/PostgreSQL persistence, migrations, DbContext, and repository implementations.    |
@@ -107,14 +107,31 @@ All API routes are root-level routes, with no `/api` prefix.
 | `GET /confirm-email?token=...` | Anonymous  | Validates a 24-hour `email_confirmation` JWT, marks the email confirmed, and redirects to the SPA `/email-confirmed` or `/email-confirmation-failed` page.                                                                                         |
 | `POST /forgot-password`        | Anonymous  | Accepts `email`. Always returns an empty HTTP 200 response for a well-formed email so the response never reveals whether an account exists; emails a reset link only when a confirmed user matches. Returns `400` only for validation failures. |
 | `POST /reset-password`         | Anonymous  | Accepts `token`, `password`, and `confirmPassword`. Validates the 1-hour `password_reset` JWT and password rules, BCrypt-hashes and stores the new password, and returns `success`; invalid or expired tokens return `400`.                        |
-| `GET /data`                    | Bearer JWT | Returns mock net-worth summary data. Requests without a valid token return `401`.                                                                                                                                                                  |
-| `GET /financial-definitions?kind=asset` | Bearer JWT | Lists the caller's definitions of the requested kind (`asset` or `liability`) by name. Returns `200` and `[]` when none exist. |
+| `GET /data` | Bearer JWT | Latest non-empty entry summary by financial date, or `204` if none exists. |
+| `GET /net-worth-entries` | Bearer JWT | `entries` and `hasMore`, 25 dates per page, newest first. Optional inclusive `from` and `to`, `page` starting at 1 and `definitionId` for a single balance alongside totals. |
+| `GET /net-worth-entries/{id}` | Bearer JWT | The caller's entry with current definition names, kinds, amounts and the edit version. |
+| `GET /net-worth-entries/previous?date=YYYY-MM-DD` | Bearer JWT | Closest non-empty entry strictly before the given date, or `204`. |
+| `POST /net-worth-entries` | Bearer JWT | Record `entryDate` and `values` (`definitionId`, `amount`) for all active definitions. Returns `201`, the entry and its `Location`. |
+| `PUT /net-worth-entries/{id}` | Bearer JWT | Same payload plus the original `version`. Returns `200` with a new version. |
+| `DELETE /net-worth-entries/{id}?version=...` | Bearer JWT | Deletes the entry and its balances, not its definitions. Returns `204`. |
+| `GET /financial-definitions?kind=asset` | Bearer JWT | Lists active definitions of the requested kind (`asset` or `liability`) by name. Use `includeArchived=true` to include archived items. |
 | `GET /financial-definitions/{id}` | Bearer JWT | Returns one of the caller's definitions or `400` with an `id` validation error when it is missing, foreign, or not a number. |
 | `POST /financial-definitions` | Bearer JWT | Accepts `kind`, `name`, and optional `notes`. Returns `201` with the definition and its GET URL in `Location`. |
 | `PUT /financial-definitions/{id}` | Bearer JWT | Replaces the caller's definition `name` and `notes` and returns `200`. Keeps the ID and kind. Missing or null notes clear the field. |
-| `DELETE /financial-definitions/{id}` | Bearer JWT | Permanently deletes the caller's definition (there are no snapshot references yet). Returns `204`, or `400` with an `id` validation error when the definition is missing or foreign. |
+| `POST /financial-definitions/{id}/archive` | Bearer JWT | Hides the definition from new entries, preserving its name reservation and history. Returns `204`. |
+| `POST /financial-definitions/{id}/restore` | Bearer JWT | Restores the same definition ID to the active list. Returns `204`. |
+| `GET /financial-definitions/{id}/deletion-impact` | Bearer JWT | Returns the current `name`, `affectedEntries`, `emptyEntries` and a `confirmation` tied to the definition and affected entry versions. |
+| `DELETE /financial-definitions/{id}?confirmation=...` | Bearer JWT | Permanently removes only this definition and its balances. Returns `204`. The preview confirmation is required for referenced definitions; a stale or missing confirmation returns `400` with `deletion_impact_changed`. |
 
-Definition responses contain only `id`, `kind`, `name`, and `notes`. These endpoints return `401` if the bearer token lacks a valid `user_id` claim (tokens issued before that claim existed require a new login) and `400` (a `ValidationProblemDetails` body) for invalid input, a missing, foreign, or non-numeric definition ID (`id` error), or a duplicate name (`name` error). The two cases clients must tell apart also carry a machine-readable top-level `code` property: `definition_not_found` and `duplicate_name`. The API never returns `404` or `409` for definitions. The `name` (100) and `notes` (500) limits are published as `maxLength` on the create and update request schemas in OpenAPI. The API's `financial-definitions.http` file contains request examples.
+Definition responses contain `id`, `kind`, `name`, `notes` and `isArchived`. These endpoints return `401` if the bearer token lacks a valid `user_id` claim and `400` (`ValidationProblemDetails`) for invalid input. Missing and foreign definition IDs share `definition_not_found`; duplicate names return `duplicate_name`. The `name` (100) and `notes` (500) limits are published as `maxLength` on the create and update schemas in OpenAPI. See [financial-definitions.http](../NetWorthTracker.Api/NetWorthTracker.Api/financial-definitions.http) and [net-worth-entries.http](../NetWorthTracker.Api/NetWorthTracker.Api/net-worth-entries.http).
+
+Entry writes use the same `400` problem format. A `duplicate_entry_date` includes `existingId` so the user can open the conflicting entry. `entry_modified` requires a fresh version and `definitions_changed` requires reviewing the applicable definitions. Missing and foreign entries share `entry_not_found`. Dates use `YYYY-MM-DD` and must not exceed today in `Europe/Warsaw`. PLN amounts are non-negative decimals with at most two fractional digits. Responses transmit monetary values as decimal strings to preserve precision in JavaScript. The SPA uses integer grosz for arithmetic.
+
+### Net worth snapshots
+
+The `AddNetWorthEntries` migration adds `IsArchived`, `net_worth_entries` (unique by owner and date) and `net_worth_entry_values` (one `numeric(18,2)` balance per entry and definition). Composite foreign keys enforce common ownership. All financial writes take a PostgreSQL transaction-scoped advisory lock per owner so checking a version, definition set or deletion preview and applying the change is atomic. The application derives assets, liabilities and net worth from recorded balances, never from today's active list.
+
+New entries, even backdated ones, require exactly the current active definitions. Edits keep their original surviving definitions, including archived ones. Permanent deletion updates affected versions and preserves dates even when the last balance disappears. Such dates have null totals, can be refilled using active definitions and are skipped for dashboard and copy-previous queries. A recorded zero counts as data. A definition filter adds `amount` to each date; it is null when that definition was not recorded.
 
 JWT configuration lives under the `Jwt` section. The signing key is loaded from the active environment's local plaintext secrets file and can be overridden through the `Jwt__SigningKey` environment variable. The API fails at startup when the resolved production signing key is empty. Use a stable production secret so API restarts do not invalidate existing tokens.
 
@@ -210,7 +227,7 @@ Do not add a feature directly to the app shell or manually duplicate it in `app.
 
 The app shell follows the product draft: a full-width top bar above a fixed left navigation panel and routed content area. At widths below `760px`, the navigation becomes an overlaid Material drawer.
 
-The lazy `/assets` and `/liabilities` pages share a kind-specific definition list and editor. They use the typed `FinancialDefinitionsService` and the existing authenticated API client. Users can create, rename, edit notes, and delete definitions without changing kind. No balances are entered on these pages.
+The lazy `/assets` and `/liabilities` pages share a definition list and editor with archive, restore and separately confirmed permanent deletion. The lazy `/new-entry` page records balances or edits an entry via the `edit` matrix parameter. Its registry guard protects unsaved changes. `/history` lists saved dates, shows individual details, filters by date and definition (including archived items), and links to edit or refill. `/dashboard` shows the latest recorded position in PLN or first-entry guidance.
 
 ## UI and Accessibility
 
@@ -228,7 +245,7 @@ This is an initial scaffold. The following are intentionally absent or incomplet
 - Request-span export, audit logging, and a dedicated logging table; request-log trace correlation is configured through OpenTelemetry and activity scopes.
 - Refresh tokens, authorization roles, and production secret management. Password reset is implemented with stateless 1-hour tokens; single-use reset tokens and rate limiting of `/forgot-password` are not.
 - Managed production key distribution and rotation; deployment identities and production recipients still require operational configuration to decrypt and materialize secrets before startup.
-- Balance entry, historical snapshots and trends, reporting currency settings, and real dashboard calculations. Asset and liability definition CRUD is available; future snapshots should reference the stable definition ID and retain referenced definitions when archived.
+- Charts, trend reports and configurable reporting currencies. Entry history and dashboard totals use PLN.
 - Complete automated test coverage. The SPA has focused authentication and definition management tests, but not all flows are covered.
 
 ## GitHub Actions and Merge Protection

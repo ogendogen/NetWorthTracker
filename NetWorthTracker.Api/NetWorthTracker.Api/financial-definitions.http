@@ -42,8 +42,25 @@ Content-Type: application/json
   "name": "Physical gold"
 }
 
-### Delete the definition (204)
-DELETE {{baseUrl}}/financial-definitions/{{definitionId}}
+### Archive without changing past entries (204)
+POST {{baseUrl}}/financial-definitions/{{definitionId}}/archive
+Authorization: Bearer {{accessToken}}
+
+### Include archived definitions
+GET {{baseUrl}}/financial-definitions?kind=asset&includeArchived=true
+Authorization: Bearer {{accessToken}}
+
+### Restore the definition (204)
+POST {{baseUrl}}/financial-definitions/{{definitionId}}/restore
+Authorization: Bearer {{accessToken}}
+
+### Check the impact before permanently deleting
+# @name impact
+GET {{baseUrl}}/financial-definitions/{{definitionId}}/deletion-impact
+Authorization: Bearer {{accessToken}}
+
+### Permanently delete the definition AND its recorded balances after reviewing the impact (204)
+DELETE {{baseUrl}}/financial-definitions/{{definitionId}}?confirmation={{impact.response.body.$.confirmation}}
 Authorization: Bearer {{accessToken}}
 
 ### Verify the deleted ID is no longer available (400 with an id error and code "definition_not_found")

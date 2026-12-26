@@ -17,6 +17,7 @@ using NetWorthTracker.Application.Common.Handlers;
 using NetWorthTracker.Application.Common.Models;
 using NetWorthTracker.Application.Common.Services;
 using NetWorthTracker.Domain.Common.Interfaces;
+using NetWorthTracker.Domain.Entries;
 using NetWorthTracker.Domain.FinancialDefinitions.Interfaces;
 using NetWorthTracker.Domain.FinancialDefinitions.Models;
 using NetWorthTracker.Domain.User.Interfaces;
@@ -57,6 +58,8 @@ builder.Services.AddOptions<JwtSettings>()
 builder.Services.AddScoped<ITokenService, TokenService>();
 builder.Services.AddScoped<IUserRepository, UserRepository>();
 builder.Services.AddScoped<IFinancialDefinitionRepository, FinancialDefinitionRepository>();
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddScoped<IEntryRepository, EntryRepository>();
 builder.Services.AddSingleton<IEmailService, EmailService>();
 builder.Services.AddSingleton<IExceptionResponseMapper, ExceptionResponseMapper>();
 

@@ -26,6 +26,7 @@ describe('Financial definition pages', () => {
   const gold: FinancialDefinition = {
     id: 1,
     kind: 'asset',
+    isArchived: false,
     name: 'Gold',
     notes: null,
   };
@@ -59,7 +60,9 @@ describe('Financial definition pages', () => {
   ) {
     const fixture = TestBed.createComponent(page);
     fixture.detectChanges();
-    http.expectOne({ method: 'GET', url: `${url}?kind=${kind}` }).flush(definitions);
+    http
+      .expectOne({ method: 'GET', url: `${url}?kind=${kind}&includeArchived=true` })
+      .flush(definitions);
     fixture.detectChanges();
 
     return {
@@ -171,33 +174,78 @@ describe('Financial definition pages', () => {
     expect(await editButton.isFocused()).toBe(true);
   });
 
+  it('archives and restores a definition only after confirmation in the app', async () => {
+    const { page, overlays } = render(AssetsPageComponent, 'asset', [gold]);
+    await (await page.getHarness(MatButtonHarness.with({ text: 'Archive' }))).click();
+    const archive = await overlays.getHarness(MatDialogHarness);
+    expect(await archive.getContentText()).toContain('Gold');
+    http.expectNone(`${url}/${gold.id}/archive`);
+    await (await archive.getHarness(MatButtonHarness.with({ text: 'Archive' }))).click();
+    http.expectOne({ method: 'POST', url: `${url}/${gold.id}/archive` }).flush(null);
+    expect(await page.hasHarness(MatButtonHarness.with({ text: 'Edit' }))).toBe(false);
+
+    document.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click();
+    const restore = await page.getHarness(MatButtonHarness.with({ text: 'Restore' }));
+    await restore.focus();
+    await restore.click();
+    const dialog = await overlays.getHarness(MatDialogHarness);
+    expect(await dialog.getTitleText()).toBe('Restore definition?');
+    expect(await dialog.getContentText()).toContain('Gold');
+    const cancel = await dialog.getHarness(MatButtonHarness.with({ text: 'Cancel' }));
+    expect(await cancel.isFocused()).toBe(true);
+    await cancel.click();
+    http.expectNone(`${url}/${gold.id}/restore`);
+    expect(await restore.isFocused()).toBe(true);
+
+    await restore.click();
+    const confirmation = await overlays.getHarness(MatDialogHarness);
+    await (await confirmation.getHarness(MatButtonHarness.with({ text: 'Restore' }))).click();
+    http.expectOne({ method: 'POST', url: `${url}/${gold.id}/restore` }).flush(null);
+    expect(await page.hasHarness(MatButtonHarness.with({ text: 'Archive' }))).toBe(true);
+  });
+
   it('deletes only after confirmation and focuses Add after the triggering row is removed', async () => {
     const { page, overlays } = render(AssetsPageComponent, 'asset', [gold]);
     const removeButton = await page.getHarness(
-      MatButtonHarness.with({ selector: '[aria-label="Delete Gold"]' }),
+      MatButtonHarness.with({ selector: '[aria-label="Delete permanently: Gold"]' }),
     );
-    const deleteRequest = { method: 'DELETE', url: `${url}/${gold.id}` };
+    const deleteRequest = { method: 'DELETE', url: `${url}/${gold.id}?confirmation=current` };
+    const preview = () =>
+      http.expectOne(`${url}/${gold.id}/deletion-impact`).flush({
+        name: 'Gold account',
+        affectedEntries: 24,
+        emptyEntries: 2,
+        confirmation: 'current',
+      });
 
     await removeButton.focus();
     await removeButton.click();
+    preview();
     const dialog = await overlays.getHarness(MatDialogHarness);
     const cancel = await dialog.getHarness(MatButtonHarness.with({ text: 'Cancel' }));
     expect(await dialog.getRole()).toBe('alertdialog');
-    expect(await dialog.getContentText()).toContain('Gold');
+    expect(await dialog.getContentText()).toContain('Gold account');
+    expect(await dialog.getContentText()).toContain('recalculate: 24');
+    expect(await dialog.getContentText()).toContain('“No data”: 2');
     expect(await cancel.isFocused()).toBe(true);
     await cancel.click();
     http.expectNone(deleteRequest);
     expect(await removeButton.isFocused()).toBe(true);
 
     await removeButton.click();
+    preview();
     const confirmation = await overlays.getHarness(MatDialogHarness);
-    await (await confirmation.getHarness(MatButtonHarness.with({ text: 'Delete' }))).click();
+    await (
+      await confirmation.getHarness(MatButtonHarness.with({ text: 'Delete permanently' }))
+    ).click();
     http.expectOne(deleteRequest).flush(null, { status: 204, statusText: 'No Content' });
 
     const addButton = await page.getHarness(MatButtonHarness.with({ text: 'Add asset' }));
     expect(await addButton.isFocused()).toBe(true);
     expect(
-      await page.hasHarness(MatButtonHarness.with({ selector: '[aria-label="Delete Gold"]' })),
+      await page.hasHarness(
+        MatButtonHarness.with({ selector: '[aria-label="Delete permanently: Gold"]' }),
+      ),
     ).toBe(false);
   });
 });

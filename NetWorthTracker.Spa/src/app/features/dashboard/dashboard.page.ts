@@ -1,16 +1,19 @@
-import { CurrencyPipe, DatePipe } from '@angular/common';
+import { DatePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
+import { RouterLink } from '@angular/router';
 import { DataService } from '../../core/data/data.service';
 import { NetWorthSummary } from '../../core/data/net-worth.models';
+import { PlnPipe } from '../../shared/pln';
 
 @Component({
   selector: 'app-dashboard-page',
   imports: [
-    CurrencyPipe,
+    PlnPipe,
+    RouterLink,
     DatePipe,
     MatButtonModule,
     MatCardModule,

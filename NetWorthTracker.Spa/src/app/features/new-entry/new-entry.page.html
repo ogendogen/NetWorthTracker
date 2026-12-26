@@ -1,0 +1,108 @@
+<section aria-labelledby="entry-title">
+  <h1 id="entry-title">{{ (entry() ? 'entries.edit' : 'entries.new') | translate }}</h1>
+  @if (loading()) {
+    <p role="status">{{ 'entries.loading' | translate }}</p>
+  } @else if (error() === 'load') {
+    <p role="alert">{{ 'entries.errors.load' | translate }}</p>
+    <button mat-button type="button" (click)="load(form.dirty)">
+      {{ 'financialDefinitions.retry' | translate }}
+    </button>
+  } @else if (!groups()[0].items.length && !groups()[1].items.length) {
+    <p>{{ 'entries.noDefinitions' | translate }}</p>
+    <a mat-button routerLink="/assets">{{ 'financialDefinitions.asset.title' | translate }}</a>
+    <a mat-button routerLink="/liabilities">{{
+      'financialDefinitions.liability.title' | translate
+    }}</a>
+  } @else {
+    <form [formGroup]="form" (ngSubmit)="save()">
+      <fieldset [disabled]="saving()">
+        <legend>{{ 'entries.date' | translate }}</legend>
+        <div class="actions">
+          <input
+            type="date"
+            [attr.aria-label]="'entries.date' | translate"
+            [max]="today()"
+            [formControl]="date"
+            required
+          />
+          @if (!entry()?.values?.length) {
+            <button
+              mat-stroked-button
+              type="button"
+              [disabled]="!copyable().length"
+              (click)="copyPrevious()"
+            >
+              {{ 'entries.copy' | translate }}
+            </button>
+            @let source = previous();
+            @if (source === 'failed') {
+              <span role="alert">{{ 'entries.errors.previous' | translate }}</span>
+            } @else if (source) {
+              {{ source.entryDate | date: 'dd.MM.yyyy' }}
+            }
+          }
+        </div>
+        @if (invalidDate()) {
+          <p role="alert">{{ 'entries.errors.date' | translate }}</p>
+        }
+      </fieldset>
+      <p id="amount-help">{{ 'entries.amountHelp' | translate }}</p>
+      @for (group of groups(); track group.kind) {
+        <fieldset formGroupName="balances" [disabled]="saving()">
+          <legend>{{ 'financialDefinitions.' + group.kind + '.title' | translate }}</legend>
+          @for (item of group.items; track item.id) {
+            @let control = form.controls.balances.controls[item.id];
+            <label>
+              <span>{{ item.name }}</span>
+              <input
+                type="text"
+                inputmode="decimal"
+                required
+                [formControlName]="item.id"
+                aria-describedby="amount-help"
+                [attr.aria-invalid]="control.invalid && control.touched"
+              />
+            </label>
+            @if (control.invalid && control.touched) {
+              <p role="alert">{{ 'entries.errors.amount' | translate: { name: item.name } }}</p>
+            }
+          }
+          <div class="total">
+            <strong>{{ 'entries.total.' + group.kind | translate }}</strong>
+            <strong>{{ group.total === null ? '—' : (group.total | pln) }}</strong>
+          </div>
+        </fieldset>
+      }
+      <div class="total summary" aria-live="polite">
+        <strong>{{ 'entries.netWorth' | translate }}</strong>
+        <strong>{{ netWorth() === null ? '—' : (netWorth() | pln) }}</strong>
+      </div>
+      @if (error()) {
+        <p role="alert">{{ 'entries.errors.' + error() | translate }}</p>
+        @if (existingId(); as id) {
+          <a mat-button [routerLink]="['/new-entry', { edit: id }]">{{
+            'entries.openExisting' | translate
+          }}</a>
+        } @else if (error() === 'definitions') {
+          <button type="button" mat-button (click)="load(true)">
+            {{ 'entries.refresh' | translate }}
+          </button>
+        } @else if (error() === 'modified') {
+          <button type="button" mat-button (click)="canLeave() && load()">
+            {{ 'entries.reload' | translate }}
+          </button>
+        }
+      }
+      <div class="actions">
+        <a mat-button routerLink="/history">{{ 'financialDefinitions.cancel' | translate }}</a>
+        <button
+          mat-flat-button
+          type="submit"
+          [disabled]="form.invalid || invalidDate() || saving()"
+        >
+          {{ (saving() ? 'financialDefinitions.saving' : 'entries.save') | translate }}
+        </button>
+      </div>
+    </form>
+  }
+</section>
